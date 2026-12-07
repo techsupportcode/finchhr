@@ -22,14 +22,15 @@ Tick items off as they ship. Spec: [SPEC.md](SPEC.md).
 - [x] Dashboard: today's attendance, needs attention, app adoption, by company
 - [x] Employees: list, search, filters, export, add, edit, exit, reactivate, profile tabs
 - [x] Staff requests: review profile changes (now vs new, bank change check)
-- [ ] Employees: bulk import from Excel
-- [ ] Organisation: companies, departments, buildings (map pin + radius), grades
-- [ ] Roles and access
+- [x] Employees: bulk import from Excel or CSV (checked first, all or nothing)
+- [x] Organisation: companies, departments, buildings (map pin + radius), grades, public holidays
+- [x] Roles and access
 - [x] Leave: HR approvals, entitlements, balances report, team calendar, record leave for staff
-- [ ] Attendance: daily view, lateness report, corrections, exports (FinchTrack reports)
+- [x] Attendance: daily view, monthly summary, lateness, failed clock-ins, corrections, exports
 - [x] Phone resets
-- [ ] Announcements
-- [ ] Audit log
+- [x] Announcements (reach and reads)
+- [x] Audit log
+- [x] Reports: headcount, attendance, lateness, leave balances, joiners and leavers, app sign-ups
 - [ ] Deploy on Vercel (hr.finchglowholdings.com)
 
 ## Stage 3. Data and messaging

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Download, Search, Smartphone, UserPlus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Search, Smartphone, Upload, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -107,6 +107,14 @@ export default function EmployeesPage() {
               <Download className="size-4" />
               Export
             </Button>
+            {canHire ? (
+              <Button asChild variant="outline" className="h-10 rounded-[10px]">
+                <Link href="/employees/import">
+                  <Upload className="size-4" />
+                  Import
+                </Link>
+              </Button>
+            ) : null}
             {canHire ? (
               <Link href="/employees/new" className="btn-primary inline-flex h-10 items-center gap-2 rounded-[10px] px-4 text-sm font-medium">
                 <UserPlus className="size-4" />

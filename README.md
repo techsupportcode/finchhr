@@ -11,7 +11,7 @@ The Finchglow Holdings HR app: attendance, leave, team and profile on iOS and An
 - **Me:** profile, personal details with change requests (HR approves), directory, notifications, sign out.
 - **Push notifications:** leave requests and decisions, announcements, profile changes.
 - **Leave documents:** photo or PDF attached to leave (required for maternity).
-- **HR console (web):** Staff ID + code sign-in for HR and admins, today's dashboard (who's in, late, on leave, what needs attention, app sign-ups by company), employees (search, filter, export, add, edit, exit, reactivate, change status, reset phone) with attendance, leave, personal and access tabs, and leave (HR approvals with documents and team overlap, who's-away calendar, balances with personal entitlements, company leave policy, recording leave for staff), and staff requests (approve or decline personal detail changes, with a now vs new comparison and a check before bank changes).
+- **HR console (web):** Staff ID + code sign-in for HR and admins, today's dashboard (who's in, late, on leave, what needs attention, app sign-ups by company), employees (search, filter, export, add, edit, exit, reactivate, change status, reset phone) with attendance, leave, personal and access tabs, and leave (HR approvals with documents and team overlap, who's-away calendar, balances with personal entitlements, company leave policy, recording leave for staff), staff requests (approve or decline personal detail changes, with a now vs new comparison and a check before bank changes), attendance (day view, monthly summary, failed clock-ins, fixing a day), organisation (buildings on a map, companies and working hours, departments, grades, public holidays), roles and access, announcements, audit log, reports, and staff import from Excel.
 
 ## Run it on your phone
 
@@ -37,7 +37,7 @@ Browser sign-in is limited to staff with an HR or admin role, never binds a phon
 
 ## Before staff can use it
 
-1. **Building coordinates:** copy each building's latitude/longitude from FinchTrack into `buildings`.
+1. **Building coordinates:** in the console, Organisation > Buildings, open each building and click its spot on the map.
 2. **Codes by WhatsApp/SMS:** set edge function secrets `WATI_API_URL`, `WATI_API_TOKEN`, `WATI_OTP_TEMPLATE` (approved authentication template with one `{{1}}`), and optionally `TERMII_API_KEY` for SMS.
 3. **Staff data:** import employees from FinchTrack and SeamlessHR, plus every staff member's personal phone number (`employee_private.phone_e164`).
 4. **Push notifications:** run `npx eas-cli@latest init` in `apps/mobile`, then add Apple (APNs) and Google (FCM) push keys with `npx eas-cli credentials`. iPhone push needs the paid Apple Developer account.

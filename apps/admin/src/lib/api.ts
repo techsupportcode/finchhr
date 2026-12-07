@@ -201,6 +201,123 @@ export type ProfileChange = {
   reviewer: Person | null;
 };
 
+export type DayRow = {
+  employee_id: string;
+  status: string;
+  attendance_id: string | null;
+  check_in_at: string | null;
+  check_out_at: string | null;
+  building: string | null;
+  mode: string | null;
+  checkin_reason: string | null;
+  early_checkout_reason: string | null;
+  flags: string[];
+  source: string | null;
+  note: string | null;
+  minutes_late: number | null;
+  failed_attempts: number;
+  last_failure: string | null;
+};
+
+export type SummaryRow = {
+  employee_id: string;
+  expected: number;
+  present: number;
+  on_time: number;
+  late: number;
+  remote: number;
+  on_leave: number;
+  absent: number;
+  minutes_late: number;
+  avg_check_in: string | null;
+};
+
+export type ClockAttempt = {
+  id: string;
+  employee_id: string;
+  attempted_at: string;
+  kind: "in" | "out";
+  error: string;
+  accuracy_m: number | null;
+  nearest_distance_m: number | null;
+  latitude: number | null;
+  longitude: number | null;
+  nearest: { name: string } | null;
+};
+
+export type CompanyFull = Company & {
+  timezone: string;
+  shift_start: string;
+  shift_end: string;
+  grace_minutes: number;
+  check_in_from: string;
+  check_in_until: string;
+  hybrid_remote_days: number[];
+  active: boolean;
+};
+
+export type BuildingFull = Building & {
+  address: string | null;
+  geofence_radius_m: number;
+  shift_start: string | null;
+  grace_minutes: number | null;
+  active: boolean;
+};
+
+export type DepartmentFull = Department & { head_employee_id: string | null };
+export type HolidayRow = Holiday & { id: string };
+
+export type RoleAssignment = {
+  id: string;
+  employee_id: string;
+  role: Role;
+  company_id: string | null;
+  department_id: string | null;
+  building_id: string | null;
+  created_at: string;
+  employee: { id: string; staff_id: string; first_name: string; last_name: string; preferred_name: string | null; status: string; job_title: string | null } | null;
+  company: { code: string; name: string } | null;
+  department: { name: string } | null;
+  building: { name: string } | null;
+};
+
+export type Announcement = {
+  id: string;
+  title: string;
+  body: string;
+  company_id: string | null;
+  pinned: boolean;
+  published_at: string;
+  expires_at: string | null;
+  created_by: string | null;
+  company: { code: string; name: string } | null;
+  author: { first_name: string; last_name: string } | null;
+};
+export type AnnouncementStat = { announcement_id: string; audience: number; reads: number };
+
+export type AuditRow = {
+  id: number;
+  actor_employee_id: string | null;
+  action: string;
+  entity: string;
+  entity_id: string | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  created_at: string;
+};
+
+export type ImportRowResult = { row: number; staff_id: string; action?: "create" | "update"; error?: string; field?: string | null };
+export type ImportResult = {
+  ok: boolean;
+  error?: string;
+  committed: boolean;
+  created: number;
+  updated: number;
+  errors: number;
+  new_departments: string[];
+  rows: ImportRowResult[];
+};
+
 export type RpcResult = { ok: boolean; error?: string; field?: string; [k: string]: unknown };
 
 function unwrap<T>({ data, error }: { data: unknown; error: { message: string } | null }): T {
@@ -343,6 +460,108 @@ export const api = {
     ),
   reviewChange: async (id: string, approve: boolean, note?: string) =>
     unwrap<RpcResult>(await supabase.rpc("review_profile_change", { _id: id, _approve: approve, _note: note ?? null })),
+
+  // Attendance
+  attendanceDay: async (date: string) => unwrap<DayRow[]>(await supabase.rpc("attendance_day", { _date: date })),
+  attendanceSummary: async (from: string, to: string) => unwrap<SummaryRow[]>(await supabase.rpc("attendance_summary", { _from: from, _to: to })),
+  clockAttempts: async (from: string) =>
+    unwrap<ClockAttempt[]>(
+      await supabase
+        .from("clock_attempts")
+        .select("id, employee_id, attempted_at, kind, error, accuracy_m, nearest_distance_m, latitude, longitude, nearest:buildings(name)")
+        .gte("attempted_at", from)
+        .order("attempted_at", { ascending: false })
+        .limit(500),
+    ),
+  correctAttendance: async (p: { employee: string; date: string; kind: string; checkIn?: string; checkOut?: string; building?: string; note: string }) =>
+    unwrap<RpcResult>(
+      await supabase.rpc("hr_correct_attendance", {
+        _employee: p.employee,
+        _date: p.date,
+        _kind: p.kind,
+        _check_in: p.checkIn || null,
+        _check_out: p.checkOut || null,
+        _building: p.building || null,
+        _note: p.note,
+      }),
+    ),
+
+  // Organisation
+  companiesFull: async () =>
+    unwrap<CompanyFull[]>(
+      await supabase
+        .from("companies")
+        .select("id, code, name, kind, brand_color, working_days, timezone, shift_start, shift_end, grace_minutes, check_in_from, check_in_until, hybrid_remote_days, active")
+        .order("name"),
+    ),
+  buildingsFull: async () =>
+    unwrap<BuildingFull[]>(
+      await supabase.from("buildings").select("id, name, code, address, latitude, longitude, geofence_radius_m, shift_start, grace_minutes, active").order("name"),
+    ),
+  departmentsFull: async () => unwrap<DepartmentFull[]>(await supabase.from("departments").select("id, name, company_id, head_employee_id").order("name")),
+  holidaysFull: async (year: number) =>
+    unwrap<HolidayRow[]>(
+      await supabase.from("public_holidays").select("id, holiday_date, name, company_id").gte("holiday_date", `${year}-01-01`).lte("holiday_date", `${year}-12-31`).order("holiday_date"),
+    ),
+  saveCompany: async (id: string | null, data: Record<string, unknown>) => unwrap<RpcResult>(await supabase.rpc("hr_save_company", { _id: id, _data: data })),
+  saveBuilding: async (id: string | null, data: Record<string, unknown>) => unwrap<RpcResult>(await supabase.rpc("hr_save_building", { _id: id, _data: data })),
+  saveDepartment: async (id: string | null, data: Record<string, unknown>) => unwrap<RpcResult>(await supabase.rpc("hr_save_department", { _id: id, _data: data })),
+  deleteDepartment: async (id: string) => unwrap<RpcResult>(await supabase.rpc("hr_delete_department", { _id: id })),
+  saveGrade: async (id: string | null, code: string, name: string, level: number) =>
+    unwrap<RpcResult>(await supabase.rpc("hr_save_grade", { _id: id, _code: code, _name: name, _level: level })),
+  deleteGrade: async (id: string) => unwrap<RpcResult>(await supabase.rpc("hr_delete_grade", { _id: id })),
+  saveHoliday: async (id: string | null, date: string, name: string, company: string | null) =>
+    unwrap<RpcResult>(await supabase.rpc("hr_save_holiday", { _id: id, _date: date, _name: name, _company: company })),
+  deleteHoliday: async (id: string) => unwrap<RpcResult>(await supabase.rpc("hr_delete_holiday", { _id: id })),
+
+  // Roles
+  roleAssignments: async () =>
+    unwrap<RoleAssignment[]>(
+      await supabase
+        .from("role_assignments")
+        .select(
+          "id, employee_id, role, company_id, department_id, building_id, created_at, employee:employees!role_assignments_employee_id_fkey(id, staff_id, first_name, last_name, preferred_name, status, job_title), company:companies(code, name), department:departments(name), building:buildings(name)",
+        )
+        .order("created_at"),
+    ),
+  grantRole: async (employee: string, role: string, scope: { company?: string | null; department?: string | null; building?: string | null }) =>
+    unwrap<RpcResult>(
+      await supabase.rpc("hr_grant_role", { _employee: employee, _role: role, _company: scope.company ?? null, _department: scope.department ?? null, _building: scope.building ?? null }),
+    ),
+  revokeRole: async (id: string) => unwrap<RpcResult>(await supabase.rpc("hr_revoke_role", { _id: id })),
+
+  // Announcements
+  announcements: async () =>
+    unwrap<Announcement[]>(
+      await supabase
+        .from("announcements")
+        .select("id, title, body, company_id, pinned, published_at, expires_at, created_by, company:companies(code, name), author:employees!announcements_created_by_fkey(first_name, last_name)")
+        .order("published_at", { ascending: false })
+        .limit(200),
+    ),
+  announcementStats: async () => unwrap<AnnouncementStat[]>(await supabase.rpc("announcement_stats")),
+  postAnnouncement: async (p: { title: string; body: string; company: string | null; pinned: boolean; expiresAt: string | null }) =>
+    unwrap<RpcResult>(
+      await supabase.rpc("hr_post_announcement", { _title: p.title, _body: p.body, _company: p.company, _pinned: p.pinned, _expires_at: p.expiresAt }),
+    ),
+  updateAnnouncement: async (id: string, pinned: boolean | null, endNow = false) =>
+    unwrap<RpcResult>(await supabase.rpc("hr_update_announcement", { _id: id, _pinned: pinned, _end_now: endNow })),
+  deleteAnnouncement: async (id: string) => unwrap<RpcResult>(await supabase.rpc("hr_delete_announcement", { _id: id })),
+
+  // Audit
+  audit: async (p: { before?: number; entity?: string; actor?: string; from?: string; to?: string }) => {
+    let q = supabase.from("audit_log").select("id, actor_employee_id, action, entity, entity_id, before, after, created_at").order("id", { ascending: false }).limit(100);
+    if (p.before) q = q.lt("id", p.before);
+    if (p.entity) q = q.eq("entity", p.entity);
+    if (p.actor) q = q.eq("actor_employee_id", p.actor);
+    if (p.from) q = q.gte("created_at", p.from);
+    if (p.to) q = q.lt("created_at", p.to);
+    return unwrap<AuditRow[]>(await q);
+  },
+
+  // Import
+  importEmployees: async (rows: Record<string, string>[], commit: boolean) =>
+    unwrap<ImportResult>(await supabase.rpc("hr_import_employees", { _rows: rows, _commit: commit })),
 
   resetDevice: async (id: string, reason: string) => unwrap<RpcResult>(await supabase.rpc("reset_device", { _employee_id: id, _reason: reason })),
 };

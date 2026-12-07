@@ -54,9 +54,17 @@ do $$ begin
   end;
 end $$;
 select pg_temp.assert((select count(*) from public.role_assignments) = 0, 'staff cannot list others roles');
-update public.employees set job_title = 'hacked' where staff_id = 'FGL004';
-select pg_temp.assert((select job_title from public.employees where staff_id = 'FGL004') is null, 'staff cannot edit others');
 commit;
+do $$ begin
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true);
+  begin
+    update public.employees set job_title = 'hacked' where staff_id = 'FGL004';
+    raise exception 'ASSERT FAILED: staff edited another employee';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select pg_temp.assert((select job_title from public.employees where staff_id = 'FGL004') is null, 'staff cannot edit others');
 
 -- Staff cannot insert attendance directly
 do $$ begin
@@ -221,7 +229,7 @@ end $$;
 begin;
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
-insert into public.announcements (title, body) values ('Office closes early Friday', 'We close at 2pm for the end-of-year party.');
+select pg_temp.assert((public.hr_post_announcement('Office closes early Friday', 'We close at 2pm for the end-of-year party.') ->> 'ok')::boolean, 'HR posts an announcement');
 commit;
 select pg_temp.assert((select count(*) from public.notifications where kind = 'announcement')
   = (select count(*) from public.employees where status <> 'exited' and auth_user_id is not null), 'announcement reaches every signed-in employee');
@@ -446,12 +454,208 @@ commit;
 select pg_temp.assert((select default_days from public.leave_types where code = 'study') = 12, 'type default saved');
 select pg_temp.assert(exists (select 1 from public.audit_log where entity = 'leave_types' and entity_id = 'study'), 'type change audited');
 select pg_temp.assert(exists (select 1 from public.audit_log where entity = 'leave_entitlements'), 'entitlement change audited');
+do $$ begin
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', true);
+  begin
+    insert into public.leave_entitlements (leave_type, year, days, employee_id) values ('annual', 2026, 99, '10000000-0000-0000-0000-0000000000e3');
+    raise exception 'ASSERT FAILED: direct entitlement insert allowed';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
 
 begin;
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
 select pg_temp.assert((select count(distinct employee_id) from public.hr_leave_balances()) = 1, 'staff report covers only themselves');
 select pg_temp.assert((select count(*) from public.notifications where title in ('Leave approved', 'Leave declined', 'Leave recorded')) >= 3, 'staff told about HR decisions');
+commit;
+
+-- ---------- Console: attendance views and corrections ----------
+create temp table t_wd as
+select max(d)::date as d from generate_series((now() at time zone 'Africa/Lagos')::date - 14, (now() at time zone 'Africa/Lagos')::date - 1, interval '1 day') g(d)
+where extract(isodow from d) < 6 and not exists (select 1 from public.public_holidays h where h.holiday_date = d::date);
+grant select on t_wd to authenticated;
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.assert((public.hr_correct_attendance('10000000-0000-0000-0000-0000000000e2', (select d from t_wd), 'office', '08:40', '17:00') ->> 'error') = 'note_required', 'correction needs a note');
+select pg_temp.assert((public.hr_correct_attendance('10000000-0000-0000-0000-0000000000e2', (now() at time zone 'Africa/Lagos')::date + 2, 'office', '08:40', null, null, 'Future') ->> 'error') = 'invalid_date', 'no corrections in the future');
+select pg_temp.assert((public.hr_correct_attendance('10000000-0000-0000-0000-0000000000e1', (select d from t_wd), 'office', '08:00', null, null, 'Myself') ->> 'error') = 'not_allowed', 'HR cannot correct own attendance');
+select pg_temp.assert((public.hr_correct_attendance('10000000-0000-0000-0000-0000000000e2', (select d from t_wd), 'office', '08:40', '08:00', null, 'Backwards') ->> 'error') = 'invalid_value', 'check-out after check-in');
+select pg_temp.assert((public.hr_correct_attendance('10000000-0000-0000-0000-0000000000e2', (select d from t_wd), 'office', '08:40', '17:00', null, 'Forgot to clock in') ->> 'status') = 'late', 'office correction worked out as late');
+select pg_temp.assert((select source = 'admin' and 'corrected' = any (flags) from public.attendance where employee_id = '10000000-0000-0000-0000-0000000000e2' and work_date = (select d from t_wd)), 'correction marked');
+select pg_temp.assert((select status = 'late' and minutes_late = 520 from public.attendance_day((select d from t_wd)) where employee_id = '10000000-0000-0000-0000-0000000000e2'), 'day view shows late minutes');
+select pg_temp.assert((select status from public.attendance_day((select d from t_wd)) where employee_id = '10000000-0000-0000-0000-0000000000e4') is null, 'exited staff left out of day view');
+select pg_temp.assert((select late = 1 and present = 1 and minutes_late = 520 and expected = 1 from public.attendance_summary((select d from t_wd), (select d from t_wd)) where employee_id = '10000000-0000-0000-0000-0000000000e2'), 'summary counts the late day');
+select pg_temp.assert((public.hr_correct_attendance('10000000-0000-0000-0000-0000000000e2', (select d from t_wd), 'remote', '09:00', null, null, 'Was working from home') ->> 'status') = 'remote', 'remote correction');
+select pg_temp.assert((public.hr_correct_attendance('10000000-0000-0000-0000-0000000000e2', (select d from t_wd), 'absent', null, null, null, 'Did not come in') ->> 'status') = 'absent', 'absent correction');
+select pg_temp.assert((select status from public.attendance_day((select d from t_wd)) where employee_id = '10000000-0000-0000-0000-0000000000e2') = 'absent', 'day view shows absent');
+select pg_temp.assert((select absent from public.attendance_summary((select d from t_wd), (select d from t_wd)) where employee_id = '10000000-0000-0000-0000-0000000000e2') = 1, 'summary counts absence');
+select pg_temp.assert((public.hr_correct_attendance('10000000-0000-0000-0000-0000000000e2', (select d from t_wd), 'clear', null, null, null, 'Entered by mistake') ->> 'ok')::boolean, 'HR clears a record');
+select pg_temp.assert(not exists (select 1 from public.attendance where employee_id = '10000000-0000-0000-0000-0000000000e2' and work_date = (select d from t_wd)), 'record removed');
+commit;
+select pg_temp.assert(exists (select 1 from public.audit_log where entity = 'attendance' and action = 'insert' and actor_employee_id = '10000000-0000-0000-0000-0000000000e1'), 'admin attendance insert audited');
+select pg_temp.assert(exists (select 1 from public.audit_log where entity = 'attendance' and action = 'delete'), 'attendance removal audited');
+select pg_temp.assert(exists (select 1 from public.notifications where employee_id = '10000000-0000-0000-0000-0000000000e2' and kind = 'attendance_update'), 'staff told about corrections');
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.assert((public.hr_correct_attendance('10000000-0000-0000-0000-0000000000e2', (select d from t_wd), 'office', '08:00', null, null, 'Helping') ->> 'error') = 'not_allowed', 'staff cannot correct attendance');
+select pg_temp.assert((select count(*) from public.attendance_day()) = 1, 'staff day view is just themselves');
+commit;
+
+-- ---------- Console: organisation ----------
+create temp table t_org (k text, id uuid);
+grant select, insert on t_org to authenticated;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+insert into pg_temp.t_org select 'bld', (public.hr_save_building(null, '{"name":"Test Annex","code":"tan","latitude":6.6,"longitude":3.3,"geofence_radius_m":200}') ->> 'id')::uuid;
+select pg_temp.assert((select code from public.buildings where id = (select id from pg_temp.t_org where k = 'bld')) = 'TAN', 'building saved, code upper-cased');
+select pg_temp.assert((public.hr_save_building(null, '{"name":"Copy","code":"TAN"}') ->> 'error') = 'code_taken', 'building code unique');
+select pg_temp.assert((public.hr_save_building((select id from pg_temp.t_org where k = 'bld'), '{"longitude":null}') ->> 'error') = 'invalid_value', 'pin needs both coordinates');
+select pg_temp.assert((public.hr_save_building((select id from pg_temp.t_org where k = 'bld'), '{"geofence_radius_m":10}') ->> 'error') = 'invalid_value', 'radius has a minimum');
+select pg_temp.assert((public.hr_save_building((select id from pg_temp.t_org where k = 'bld'), '{"colour":"red"}') ->> 'error') = 'invalid_field', 'unknown building field');
+select pg_temp.assert((public.hr_save_building((select id from pg_temp.t_org where k = 'bld'), '{"address":"","shift_start":"08:30"}') ->> 'ok')::boolean, 'building edited');
+select pg_temp.assert((select address is null and shift_start = '08:30' from public.buildings where id = (select id from pg_temp.t_org where k = 'bld')), 'empty text clears a field');
+
+select pg_temp.assert((public.hr_save_company((select id from public.companies where code = 'FGH'), '{"grace_minutes":20,"working_days":[1,2,3,4,5,6]}') ->> 'ok')::boolean, 'company settings saved');
+select pg_temp.assert((select grace_minutes = 20 and working_days = '{1,2,3,4,5,6}' from public.companies where code = 'FGH'), 'company settings applied');
+select pg_temp.assert((public.hr_save_company((select id from public.companies where code = 'FGH'), '{"hybrid_remote_days":[7]}') ->> 'error') = 'invalid_value', 'hybrid days must be working days');
+select pg_temp.assert((public.hr_save_company((select id from public.companies where code = 'FGH'), '{"shift_end":"00:00"}') ->> 'error') = 'invalid_value', 'shift must start before it ends');
+select pg_temp.assert((public.hr_save_company(null, '{"code":"fgt","name":"Duplicate"}') ->> 'error') = 'code_taken', 'company code unique');
+select pg_temp.assert((public.hr_save_company((select id from public.companies where code = 'FGH'), '{"grace_minutes":15,"working_days":[1,2,3,4,5]}') ->> 'ok')::boolean, 'company settings restored');
+
+insert into pg_temp.t_org select 'dept', (public.hr_save_department(null, jsonb_build_object('company_id', (select id from public.companies where code = 'FGH'), 'name', 'Finance')) ->> 'id')::uuid;
+select pg_temp.assert((select id from pg_temp.t_org where k = 'dept') is not null, 'department created');
+select pg_temp.assert((public.hr_save_department(null, jsonb_build_object('company_id', (select id from public.companies where code = 'FGH'), 'name', 'finance')) ->> 'error') = 'name_taken', 'department names unique per company');
+select pg_temp.assert((public.hr_save_department((select id from pg_temp.t_org where k = 'dept'), '{"head_employee_id":"10000000-0000-0000-0000-0000000000e4"}') ->> 'error') = 'invalid_value', 'exited staff cannot head a department');
+select pg_temp.assert((public.hr_save_department((select id from pg_temp.t_org where k = 'dept'), '{"head_employee_id":"10000000-0000-0000-0000-0000000000e2"}') ->> 'ok')::boolean, 'department head set');
+select pg_temp.assert((public.hr_save_employee('10000000-0000-0000-0000-0000000000e2', jsonb_build_object('department_id', (select id from pg_temp.t_org where k = 'dept'))) ->> 'ok')::boolean, 'staff moved into department');
+select pg_temp.assert((public.hr_delete_department((select id from pg_temp.t_org where k = 'dept')) ->> 'error') = 'in_use', 'department with staff not deleted');
+
+insert into pg_temp.t_org select 'grade', (public.hr_save_grade(null, 'g9', 'Director', 9) ->> 'id')::uuid;
+select pg_temp.assert((public.hr_save_grade(null, 'G9', 'Again', 9) ->> 'error') = 'code_taken', 'grade code unique');
+select pg_temp.assert((public.hr_delete_grade((select id from pg_temp.t_org where k = 'grade')) ->> 'ok')::boolean, 'unused grade deleted');
+
+insert into pg_temp.t_org select 'hol', (public.hr_save_holiday(null, make_date(extract(year from now())::int, 7, 7), 'Company day', (select id from public.companies where code = 'FGH')) ->> 'id')::uuid;
+select pg_temp.assert((public.hr_save_holiday(null, make_date(extract(year from now())::int, 7, 7), 'Twice', (select id from public.companies where code = 'FGH')) ->> 'error') = 'date_taken', 'one holiday per day per company');
+select pg_temp.assert((public.hr_delete_holiday((select id from pg_temp.t_org where k = 'hol')) ->> 'ok')::boolean, 'holiday deleted');
+commit;
+
+do $$ begin
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', true);
+  begin
+    update public.buildings set name = 'Renamed';
+    raise exception 'ASSERT FAILED: direct building edit allowed';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.assert((public.hr_save_building(null, '{"name":"Sneaky"}') ->> 'error') = 'not_allowed', 'staff cannot add buildings');
+select pg_temp.assert((public.hr_save_company((select id from public.companies where code = 'FGH'), '{"grace_minutes":60}') ->> 'error') = 'not_allowed', 'staff cannot change company rules');
+select pg_temp.assert((public.hr_save_department(null, jsonb_build_object('company_id', (select id from public.companies where code = 'FGH'), 'name', 'Mine')) ->> 'error') = 'not_allowed', 'staff cannot add departments');
+select pg_temp.assert((public.hr_save_holiday(null, current_date, 'Day off') ->> 'error') = 'not_allowed', 'staff cannot add holidays');
+commit;
+
+-- ---------- Console: roles ----------
+insert into public.role_assignments (employee_id, role) values ('10000000-0000-0000-0000-0000000000e1', 'super_admin');
+create temp table t_role (id uuid);
+grant select, insert on t_role to authenticated;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+insert into pg_temp.t_role select (public.hr_grant_role('10000000-0000-0000-0000-0000000000e2', 'hr_admin', (select id from public.companies where code = 'FGH')) ->> 'id')::uuid;
+select pg_temp.assert((select id from pg_temp.t_role) is not null, 'super admin grants a role');
+select pg_temp.assert((public.hr_grant_role('10000000-0000-0000-0000-0000000000e2', 'hr_admin', (select id from public.companies where code = 'FGH')) ->> 'error') = 'already_has', 'no duplicate roles');
+select pg_temp.assert((public.hr_grant_role('10000000-0000-0000-0000-0000000000e2', 'department_head') ->> 'error') = 'invalid_scope', 'department head needs a department');
+select pg_temp.assert((public.hr_grant_role('10000000-0000-0000-0000-0000000000e2', 'gmd', (select id from public.companies where code = 'FGH')) ->> 'error') = 'invalid_scope', 'group roles take no scope');
+select pg_temp.assert((public.hr_grant_role('10000000-0000-0000-0000-0000000000e2', 'emperor') ->> 'error') = 'invalid_value', 'unknown role');
+select pg_temp.assert((public.hr_grant_role('10000000-0000-0000-0000-0000000000e4', 'gmd') ->> 'error') = 'exited_locked', 'no roles for exited staff');
+select pg_temp.assert((public.hr_revoke_role((select id from public.role_assignments where role = 'super_admin')) ->> 'error') = 'last_super_admin', 'last super admin kept');
+select pg_temp.assert((public.hr_revoke_role((select id from pg_temp.t_role)) ->> 'ok')::boolean, 'super admin removes a role');
+commit;
+select pg_temp.assert(exists (select 1 from public.notifications where employee_id = '10000000-0000-0000-0000-0000000000e2' and kind = 'access'), 'person told about new access');
+select pg_temp.assert((select count(*) from public.audit_log where entity = 'role_assignments' and action in ('insert', 'delete')) >= 2, 'role changes audited');
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.assert((public.hr_grant_role('10000000-0000-0000-0000-0000000000e3', 'super_admin') ->> 'error') = 'not_allowed', 'staff cannot grant themselves access');
+commit;
+
+-- ---------- Console: announcements ----------
+create temp table t_ann (id uuid);
+grant select, insert on t_ann to authenticated;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.assert((public.hr_post_announcement('Hi', 'Body') ->> 'error') = 'missing_fields', 'announcement title too short');
+select pg_temp.assert((public.hr_post_announcement('Town hall', 'Friday', null, false, now() - interval '1 day') ->> 'error') = 'invalid_value', 'cannot expire in the past');
+insert into pg_temp.t_ann select (public.hr_post_announcement('Town hall on Friday', 'All staff, 3pm in the main hall.', null, true) ->> 'id')::uuid;
+select pg_temp.assert((select created_by = '10000000-0000-0000-0000-0000000000e1' and pinned from public.announcements where id = (select id from pg_temp.t_ann)), 'announcement posted by HR');
+select pg_temp.assert((select audience >= 3 and reads = 0 from public.announcement_stats() where announcement_id = (select id from pg_temp.t_ann)), 'announcement reach counted');
+select pg_temp.assert((public.hr_update_announcement((select id from pg_temp.t_ann), false, true) ->> 'ok')::boolean, 'announcement ended');
+select pg_temp.assert((select not pinned and expires_at <= now() from public.announcements where id = (select id from pg_temp.t_ann)), 'announcement unpinned and ended');
+commit;
+select pg_temp.assert((select count(*) from public.notifications where kind = 'announcement' and data ->> 'announcement_id' = (select id::text from pg_temp.t_ann)) >= 3, 'announcement fanned out');
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.assert((public.hr_delete_announcement((select id from pg_temp.t_ann)) ->> 'ok')::boolean, 'announcement deleted');
+commit;
+select pg_temp.assert((select count(*) from public.notifications where kind = 'announcement' and data ->> 'announcement_id' = (select id::text from pg_temp.t_ann)) = 0, 'unread notifications removed with it');
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.assert((public.hr_post_announcement('Free lunch for all', 'Just kidding') ->> 'error') = 'not_allowed', 'staff cannot post announcements');
+select pg_temp.assert((select count(*) from public.announcement_stats()) = 0, 'staff get no announcement stats');
+commit;
+
+-- ---------- Console: import employees ----------
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+create temp table t_imp as select public.hr_import_employees('[
+  {"staff_id":"fgl950","first_name":"Ife","last_name":"Ade","company":"FGH","department":"Logistics","grade":"G2","building":"avh","line_manager":"FGL951","gender":"F","employment_type":"Full-time","work_mode":"In office","mobile":"0809 555 0001","date_joined":"2026-01-05"},
+  {"staff_id":"FGL951","first_name":"Tola","last_name":"Ade","company":"fgh","department":"logistics"}
+]'::jsonb, false) as r;
+select pg_temp.assert((select (r ->> 'ok')::boolean and not (r ->> 'committed')::boolean and (r ->> 'created')::int = 2 and (r ->> 'errors')::int = 0 from t_imp), 'dry run validates');
+select pg_temp.assert(not exists (select 1 from public.employees where staff_id = 'FGL950'), 'dry run saves nothing');
+select pg_temp.assert(not exists (select 1 from public.departments where lower(name) = 'logistics'), 'dry run creates no departments');
+select pg_temp.assert((public.hr_import_employees('[
+  {"staff_id":"FGL950","first_name":"Ife","last_name":"Ade","company":"FGH","department":"Logistics","grade":"G2","building":"AVH","line_manager":"FGL951","gender":"female","mobile":"08095550001"},
+  {"staff_id":"FGL951","first_name":"Tola","last_name":"Ade","company":"FGH","department":"Logistics"}
+]'::jsonb, true) ->> 'committed')::boolean, 'import commits');
+select pg_temp.assert((select m.staff_id from public.employees e join public.employees m on m.id = e.line_manager_id where e.staff_id = 'FGL950') = 'FGL951', 'line manager linked from the file');
+select pg_temp.assert((select p.phone_e164 from public.employee_private p join public.employees e on e.id = p.employee_id where e.staff_id = 'FGL950') = '+2348095550001', 'imported phone normalised');
+select pg_temp.assert((select count(*) from public.departments where lower(name) = 'logistics') = 1, 'new department created once');
+select pg_temp.assert((public.hr_import_employees('[{"staff_id":"FGL950","company":"FGH","job_title":"Dispatch lead"}]'::jsonb, true) ->> 'updated')::int = 1, 're-import updates');
+create temp table t_bad as select public.hr_import_employees('[
+  {"staff_id":"FGL960","first_name":"Good","last_name":"Row","company":"FGH"},
+  {"staff_id":"FGL961","first_name":"Bad","last_name":"Company","company":"XYZ"},
+  {"staff_id":"FGL960","first_name":"Dup","last_name":"Row","company":"FGH"},
+  {"staff_id":"FGL962","first_name":"Bad","last_name":"Phone","company":"FGH","mobile":"123"},
+  {"staff_id":"FGL963","first_name":"Bad","last_name":"Grade","company":"FGH","grade":"Z99"},
+  {"staff_id":"FGL964","first_name":"Bad","last_name":"Boss","company":"FGH","line_manager":"NOPE1"}
+]'::jsonb, true) as r;
+select pg_temp.assert((select not (r ->> 'committed')::boolean and (r ->> 'errors')::int = 5 from t_bad), 'bad rows counted, nothing committed');
+select pg_temp.assert((select string_agg(x ->> 'error', ',' order by (x ->> 'row')::int) from t_bad, jsonb_array_elements(r -> 'rows') x where x ? 'error') = 'unknown_company,duplicate_in_file,invalid_phone,unknown_grade,unknown_manager', 'each bad row explained');
+select pg_temp.assert(not exists (select 1 from public.employees where staff_id = 'FGL960'), 'good rows not saved when others fail');
+commit;
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.assert((public.hr_import_employees('[{"staff_id":"FGL970","first_name":"A","last_name":"B","company":"FGH"}]'::jsonb, true) ->> 'error') = 'not_allowed', 'staff cannot import');
 commit;
 
 select 'ALL TESTS PASSED' as result;

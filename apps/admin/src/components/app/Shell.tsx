@@ -45,17 +45,17 @@ const NAV: { label: string; items: NavItem[] }[] = [
     label: "Operations",
     items: [
       { label: "Leave", href: "/leave", icon: CalendarDays, badge: "pending_leave_hr" },
-      { label: "Attendance", href: "/attendance", icon: Clock, soon: true },
-      { label: "Announcements", href: "/announcements", icon: Megaphone, soon: true },
+      { label: "Attendance", href: "/attendance", icon: Clock },
+      { label: "Announcements", href: "/announcements", icon: Megaphone },
     ],
   },
   {
     label: "Company",
     items: [
-      { label: "Organisation", href: "/organisation", icon: Building2, soon: true },
-      { label: "Roles and access", href: "/roles", icon: ShieldCheck, soon: true },
-      { label: "Reports", href: "/reports", icon: BarChart3, soon: true },
-      { label: "Audit log", href: "/audit", icon: FileClock, soon: true },
+      { label: "Organisation", href: "/organisation", icon: Building2 },
+      { label: "Roles and access", href: "/roles", icon: ShieldCheck },
+      { label: "Reports", href: "/reports", icon: BarChart3 },
+      { label: "Audit log", href: "/audit", icon: FileClock },
     ],
   },
 ];
@@ -171,7 +171,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <Nav />
         </div>
         <div className="rounded-[12px] border border-border bg-muted/50 p-3 text-xs text-muted-foreground">
-          Phase 1 build. More modules are switching on as they&apos;re finished.
+          Test environment. Real staff data goes in before go-live.
         </div>
       </aside>
 

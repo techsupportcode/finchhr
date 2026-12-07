@@ -24,7 +24,8 @@ PGHOST=... PGPORT=... supabase/tests/run.sh
 ## Rules
 
 - **Database first.** Rules live in Postgres (RLS + `SECURITY DEFINER` RPCs), never only in the app. Hiding a button is not access control.
-- Every new table: RLS on, explicit grants, `revoke ... from anon`, audit trigger if HR edits it.
+- Every new table: RLS on, explicit grants, `revoke ... from anon`, `revoke insert, update, delete ... from authenticated` (Supabase grants them by default), audit trigger if HR edits it.
+- Signed-in users never write tables directly (only `notifications.read_at` and their own `announcement_reads`). Every change goes through a `SECURITY DEFINER` RPC.
 - Every new RPC: `set search_path = ''`, check the caller with `current_employee_id()` / `can_view_employee()` / `can_manage_employee()`, return `{ ok, error }` with a stable error code, add the code to `apps/mobile/src/lib/messages.ts`.
 - Add a test to `supabase/tests/10_behaviour.sql` for every rule. Run the suite before applying a migration to Supabase.
 - Exited staff must stay locked out (`current_employee_id()` returns null for them).
