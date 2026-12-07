@@ -43,7 +43,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
   {
     label: "Operations",
     items: [
-      { label: "Leave", href: "/leave", icon: CalendarDays, soon: true },
+      { label: "Leave", href: "/leave", icon: CalendarDays },
       { label: "Attendance", href: "/attendance", icon: Clock, soon: true },
       { label: "Announcements", href: "/announcements", icon: Megaphone, soon: true },
     ],

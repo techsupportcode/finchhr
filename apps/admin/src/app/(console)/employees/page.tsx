@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { EmployeeRow } from "@/lib/api";
-import { EMPLOYMENT_TYPE_LABEL, fullName, initials, lagosToday, STATUS_LABEL, toCsv, WORK_MODE_LABEL } from "@/lib/format";
+import { downloadCsv, EMPLOYMENT_TYPE_LABEL, fullName, initials, lagosToday, STATUS_LABEL, WORK_MODE_LABEL } from "@/lib/format";
 import { useCompanies, useEmployees } from "@/lib/queries";
 import { useAuth } from "@/providers/auth";
 
@@ -91,13 +91,7 @@ export default function EmployeesPage() {
       STATUS_LABEL[e.status] ?? e.status,
       e.auth_user_id ? "Yes" : "No",
     ]);
-    const blob = new Blob([`﻿${toCsv([header, ...body])}`], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `finchhr-employees-${lagosToday()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(`finchhr-employees-${lagosToday()}.csv`, [header, ...body]);
   }
 
   const canHire = can("super_admin", "hr_admin");

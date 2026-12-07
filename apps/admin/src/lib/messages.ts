@@ -30,6 +30,15 @@ const MESSAGES: Record<string, string> = {
   no_change: "Nothing changed.",
   note_required: "Add a short note explaining why.",
   already_decided: "This has already been decided.",
+  overlap: "They already have leave on some of these days.",
+  insufficient_balance: "Not enough days left for this leave type.",
+  not_eligible: "This leave type doesn't apply to them.",
+  spans_years: "Leave can't run into next year. Split it into two.",
+  no_working_days: "Those dates have no working days.",
+  invalid_dates: "Check the dates.",
+  invalid_type: "Pick a valid leave type.",
+  invalid_scope: "Pick a company or a person.",
+  past_date: "Leave can't start in the past.",
   server_error: "Something went wrong on our side. Try again.",
 };
 

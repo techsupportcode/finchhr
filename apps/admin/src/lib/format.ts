@@ -97,3 +97,34 @@ export function phone(v: string | null | undefined) {
   const m = v.match(/^\+234(\d{3})(\d{3})(\d{4})$/);
   return m ? `+234 ${m[1]} ${m[2]} ${m[3]}` : v;
 }
+
+/** ISO weekday, Monday = 1 ... Sunday = 7, for a YYYY-MM-DD date. */
+export function isoDow(date: string) {
+  const d = new Date(`${date}T12:00:00Z`).getUTCDay();
+  return d === 0 ? 7 : d;
+}
+
+/** Every date from start to end inclusive (YYYY-MM-DD). */
+export function datesBetween(start: string, end: string) {
+  const out: string[] = [];
+  for (let d = start; d <= end; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+export function dateRange(start: string, end: string) {
+  if (start === end) return dateOf(start, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  const sameYear = start.slice(0, 4) === end.slice(0, 4);
+  return `${dateOf(start, sameYear ? { day: "numeric", month: "short" } : undefined)} to ${dateOf(end)}`;
+}
+
+export function downloadCsv(filename: string, rows: (string | number | null | undefined)[][]) {
+  const blob = new Blob([`﻿${toCsv(rows)}`], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export const days = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} day${n === 1 ? "" : "s"}`;

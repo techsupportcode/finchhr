@@ -76,11 +76,11 @@ function Body({ d }: { d: Dashboard }) {
 }
 
 function Attention({ d }: { d: Dashboard }) {
-  const items: { label: string; count: number; icon: ComponentType<{ className?: string }>; tone: "warning" | "info" | "danger" }[] = [
-    { label: "Leave waiting for HR", count: d.pending_leave_hr, icon: CalendarOff, tone: "warning" },
+  const items: { label: string; count: number; icon: ComponentType<{ className?: string }>; tone: "warning" | "info" | "danger"; href?: string }[] = [
+    { label: "Leave waiting for HR", count: d.pending_leave_hr, icon: CalendarOff, tone: "warning", href: "/leave" },
     { label: "Profile changes to review", count: d.pending_profile_changes, icon: FileEdit, tone: "info" },
     { label: "Failed clock-ins today", count: d.failed_attempts, icon: MapPinOff, tone: "danger" },
-    { label: "Leave waiting for managers", count: d.pending_leave_manager, icon: Clock, tone: "info" },
+    { label: "Leave waiting for managers", count: d.pending_leave_manager, icon: Clock, tone: "info", href: "/leave" },
   ];
   const open = items.filter((i) => i.count > 0);
   if (!open.length) {
@@ -94,10 +94,20 @@ function Attention({ d }: { d: Dashboard }) {
   return (
     <ul className="flex flex-col divide-y divide-border">
       {open.map((i) => (
-        <li key={i.label} className="flex items-center gap-3 py-2.5">
-          <i.icon className="size-4 text-muted-foreground" />
-          <span className="flex-1 text-sm">{i.label}</span>
-          <Pill tone={i.tone}>{i.count}</Pill>
+        <li key={i.label}>
+          {i.href ? (
+            <Link href={i.href} className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-muted">
+              <i.icon className="size-4 text-muted-foreground" />
+              <span className="flex-1 text-sm">{i.label}</span>
+              <Pill tone={i.tone}>{i.count}</Pill>
+            </Link>
+          ) : (
+            <div className="flex items-center gap-3 py-2.5">
+              <i.icon className="size-4 text-muted-foreground" />
+              <span className="flex-1 text-sm">{i.label}</span>
+              <Pill tone={i.tone}>{i.count}</Pill>
+            </div>
+          )}
         </li>
       ))}
     </ul>

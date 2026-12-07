@@ -353,4 +353,89 @@ select pg_temp.assert((public.hr_set_employment_status((select id from pg_temp.t
 select pg_temp.assert((select exit_reason from public.employees where id = (select id from pg_temp.t_new)) is null, 'reactivation clears exit');
 commit;
 
+-- ---------- Console: leave ----------
+-- Free weekdays after Sade's approved leave, plus a past weekday this year (HR can back-date).
+create temp table t_free as
+select d::date as d, row_number() over (order by d) as n
+from generate_series((select d3 from t_dates) + 1, date_trunc('year', (select d1 from t_dates))::date + interval '1 year' - interval '1 day', interval '1 day') g(d)
+where extract(isodow from d) between 1 and 5
+  and not exists (select 1 from public.public_holidays h where h.holiday_date = d::date)
+limit 3;
+create temp table t_past as
+select coalesce(
+  (select max(d)::date from generate_series(date_trunc('year', (now() at time zone 'Africa/Lagos'))::date, (now() at time zone 'Africa/Lagos')::date - 1, interval '1 day') g(d)
+   where extract(isodow from d) between 1 and 5 and not exists (select 1 from public.public_holidays h where h.holiday_date = d::date)),
+  (select d from t_free where n = 3)) as d;
+create temp table t_lv (k text, id uuid);
+grant select on t_free, t_past to authenticated;
+grant select, insert on t_lv to authenticated;
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+insert into pg_temp.t_lv select 'f1', (public.request_leave('annual', (select d from t_free where n = 1), (select d from t_free where n = 1), 'Doctor visit') ->> 'id')::uuid;
+insert into pg_temp.t_lv select 'f2', (public.request_leave('annual', (select d from t_free where n = 2), (select d from t_free where n = 2), 'Errand') ->> 'id')::uuid;
+select pg_temp.assert((select count(*) from pg_temp.t_lv where id is not null) = 2, 'two pending requests');
+select pg_temp.assert((public.hr_decide_leave((select id from pg_temp.t_lv where k = 'f1'), true) ->> 'error') = 'not_allowed', 'staff cannot use HR decide');
+select pg_temp.assert((public.hr_record_leave('10000000-0000-0000-0000-0000000000e3', 'annual', (select d from t_past), (select d from t_past), 'Sneaky') ->> 'error') = 'not_allowed', 'staff cannot record leave');
+commit;
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+select pg_temp.assert((public.hr_record_leave('10000000-0000-0000-0000-0000000000e3', 'annual', (select d from t_past), (select d from t_past), 'Manager try') ->> 'error') = 'not_allowed', 'manager cannot record leave');
+select pg_temp.assert((public.hr_decide_leave((select id from pg_temp.t_lv where k = 'f1'), true) ->> 'error') = 'not_allowed', 'manager cannot give final approval');
+select pg_temp.assert((public.hr_set_entitlement('annual', 2026, 30, null, '10000000-0000-0000-0000-0000000000e3') ->> 'error') = 'not_allowed', 'manager cannot change entitlement');
+select pg_temp.assert((public.hr_set_leave_default('annual', 30) ->> 'error') = 'not_allowed', 'manager cannot change defaults');
+select pg_temp.assert(not exists (select 1 from public.hr_leave_balances() where employee_id = '10000000-0000-0000-0000-0000000000e1'), 'manager balances limited to their people');
+select pg_temp.assert(exists (select 1 from public.hr_leave_balances() where employee_id = '10000000-0000-0000-0000-0000000000e3'), 'manager sees report balances');
+commit;
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.assert((public.hr_decide_leave((select id from pg_temp.t_lv where k = 'f1'), true) ->> 'status') = 'approved', 'HR approves without waiting for manager');
+select pg_temp.assert((select manager_decided_at is null and hr_decided_by = '10000000-0000-0000-0000-0000000000e1' from public.leave_requests where id = (select id from pg_temp.t_lv where k = 'f1')), 'HR decision recorded');
+select pg_temp.assert((public.hr_decide_leave((select id from pg_temp.t_lv where k = 'f1'), false, 'Changed mind') ->> 'error') = 'already_decided', 'no second decision');
+select pg_temp.assert((public.hr_decide_leave((select id from pg_temp.t_lv where k = 'f2'), false) ->> 'error') = 'note_required', 'decline needs a note');
+select pg_temp.assert((public.hr_decide_leave((select id from pg_temp.t_lv where k = 'f2'), false, 'Busy week') ->> 'status') = 'declined', 'HR declines');
+select pg_temp.assert((public.hr_record_leave('10000000-0000-0000-0000-0000000000e3', 'annual', (select d from t_past), (select d from t_past), 'Was off sick at home') ->> 'working_days')::int = 1, 'HR records back-dated leave');
+select pg_temp.assert((select status = 'approved' and created_by = '10000000-0000-0000-0000-0000000000e1' from public.leave_requests where employee_id = '10000000-0000-0000-0000-0000000000e3' and start_date = (select d from t_past)), 'recorded leave is approved');
+select pg_temp.assert((public.hr_record_leave('10000000-0000-0000-0000-0000000000e3', 'annual', (select d from t_past), (select d from t_past), 'Again') ->> 'error') = 'overlap', 'recorded leave cannot overlap');
+select pg_temp.assert((public.hr_record_leave('10000000-0000-0000-0000-0000000000e3', 'paternity', (select d from t_free where n = 3), (select d from t_free where n = 3), 'Wrong type') ->> 'error') = 'not_eligible', 'recording respects gender types');
+select pg_temp.assert((public.hr_record_leave('10000000-0000-0000-0000-0000000000e3', 'annual', make_date(extract(year from (select d1 from t_dates))::int, 12, 31), make_date(extract(year from (select d1 from t_dates))::int + 1, 1, 2), 'New year') ->> 'error') = 'spans_years', 'recording cannot span years');
+select pg_temp.assert((public.hr_record_leave('10000000-0000-0000-0000-0000000000e1', 'annual', (select d from t_free where n = 3), (select d from t_free where n = 3), 'My own') ->> 'error') = 'not_allowed', 'HR cannot record own leave');
+select pg_temp.assert((public.hr_record_leave('10000000-0000-0000-0000-0000000000e4', 'annual', (select d from t_free where n = 3), (select d from t_free where n = 3), 'Gone') ->> 'error') = 'exited_locked', 'no leave for exited staff');
+
+select pg_temp.assert((select taken from public.hr_leave_balances() where employee_id = '10000000-0000-0000-0000-0000000000e3' and leave_type = 'annual') = 5, 'balances report: taken');
+select pg_temp.assert((select remaining from public.hr_leave_balances() where employee_id = '10000000-0000-0000-0000-0000000000e3' and leave_type = 'annual') = 15, 'balances report: remaining');
+select pg_temp.assert(not exists (select 1 from public.hr_leave_balances() where employee_id = '10000000-0000-0000-0000-0000000000e4'), 'exited staff left out of report');
+select pg_temp.assert(not exists (select 1 from public.hr_leave_balances() where employee_id = '10000000-0000-0000-0000-0000000000e3' and leave_type = 'paternity'), 'report hides other-gender types');
+
+select pg_temp.assert((public.hr_set_entitlement('annual', extract(year from (select d1 from t_dates))::int, 25, null, '10000000-0000-0000-0000-0000000000e3') ->> 'ok')::boolean, 'HR sets personal entitlement');
+select pg_temp.assert((select entitled = 25 and overridden from public.hr_leave_balances() where employee_id = '10000000-0000-0000-0000-0000000000e3' and leave_type = 'annual'), 'override shows in report');
+select pg_temp.assert((select entitled from public.leave_balances('10000000-0000-0000-0000-0000000000e3') where leave_type = 'annual') = 25, 'override used by staff balances');
+select pg_temp.assert((public.hr_set_entitlement('annual', extract(year from (select d1 from t_dates))::int, 26.5, null, '10000000-0000-0000-0000-0000000000e3') ->> 'ok')::boolean, 'HR updates override');
+select pg_temp.assert((select count(*) from public.leave_entitlements where employee_id = '10000000-0000-0000-0000-0000000000e3') = 1, 'override updated in place');
+select pg_temp.assert((public.hr_set_entitlement('annual', extract(year from (select d1 from t_dates))::int, null, null, '10000000-0000-0000-0000-0000000000e3') ->> 'ok')::boolean, 'HR clears override');
+select pg_temp.assert((public.hr_set_entitlement('annual', extract(year from (select d1 from t_dates))::int, 22, (select id from public.companies where code = 'FGH')) ->> 'ok')::boolean, 'HR sets company entitlement');
+select pg_temp.assert((select entitled = 22 and not overridden from public.hr_leave_balances() where employee_id = '10000000-0000-0000-0000-0000000000e3' and leave_type = 'annual'), 'company entitlement applies');
+select pg_temp.assert((public.hr_set_entitlement('annual', 2026, 10) ->> 'error') = 'invalid_scope', 'entitlement needs a scope');
+select pg_temp.assert((public.hr_set_entitlement('annual', 2026, -1, null, '10000000-0000-0000-0000-0000000000e3') ->> 'error') = 'invalid_value', 'negative days rejected');
+select pg_temp.assert((public.hr_set_entitlement('holiday', 2026, 5, null, '10000000-0000-0000-0000-0000000000e3') ->> 'error') = 'invalid_type', 'unknown type rejected');
+select pg_temp.assert((public.hr_set_leave_default('study', 12) ->> 'ok')::boolean, 'group HR sets type default');
+select pg_temp.assert((public.hr_set_leave_default('study', 999) ->> 'error') = 'invalid_value', 'silly default rejected');
+commit;
+
+select pg_temp.assert((select default_days from public.leave_types where code = 'study') = 12, 'type default saved');
+select pg_temp.assert(exists (select 1 from public.audit_log where entity = 'leave_types' and entity_id = 'study'), 'type change audited');
+select pg_temp.assert(exists (select 1 from public.audit_log where entity = 'leave_entitlements'), 'entitlement change audited');
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.assert((select count(distinct employee_id) from public.hr_leave_balances()) = 1, 'staff report covers only themselves');
+select pg_temp.assert((select count(*) from public.notifications where title in ('Leave approved', 'Leave declined', 'Leave recorded')) >= 3, 'staff told about HR decisions');
+commit;
+
 select 'ALL TESTS PASSED' as result;

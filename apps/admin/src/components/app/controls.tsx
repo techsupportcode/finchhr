@@ -65,12 +65,14 @@ export function PersonPicker({
   people,
   excludeId,
   invalid,
+  placeholder = "No line manager",
 }: {
   value: string;
   onChange: (id: string) => void;
   people: EmployeeRow[];
   excludeId?: string;
   invalid?: boolean;
+  placeholder?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -108,7 +110,7 @@ export function PersonPicker({
                 <span className="shrink-0 text-xs text-muted-foreground">{selected.staff_id}</span>
               </span>
             ) : (
-              <span className="text-muted-foreground">No line manager</span>
+              <span className="text-muted-foreground">{placeholder}</span>
             )}
             {!selected ? <ChevronsUpDown className="size-4 shrink-0 opacity-50" /> : null}
           </button>
@@ -118,7 +120,7 @@ export function PersonPicker({
             type="button"
             onClick={() => onChange("")}
             className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label="Clear line manager"
+            aria-label="Clear"
           >
             <X className="size-3.5" />
           </button>

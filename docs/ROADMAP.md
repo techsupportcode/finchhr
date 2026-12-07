@@ -24,7 +24,7 @@ Tick items off as they ship. Spec: [SPEC.md](SPEC.md).
 - [ ] Employees: bulk import from Excel
 - [ ] Organisation: companies, departments, buildings (map pin + radius), grades
 - [ ] Roles and access
-- [ ] Leave: HR approvals, entitlements, balances report, team calendar, record leave for staff
+- [x] Leave: HR approvals, entitlements, balances report, team calendar, record leave for staff
 - [ ] Attendance: daily view, lateness report, corrections, exports (FinchTrack reports)
 - [x] Phone resets
 - [ ] Announcements
