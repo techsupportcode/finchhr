@@ -27,7 +27,8 @@ Deno.serve(async (req) => {
   const code = typeof body.code === "string" ? body.code.trim() : null;
   const device = body.device ?? {};
   const deviceId = typeof device.id === "string" && DEVICE_ID_RE.test(device.id) ? device.id : null;
-  const platform = device.platform === "ios" || device.platform === "android" ? device.platform : null;
+  const isWeb = deviceId?.startsWith("web-") ?? false;
+  const platform = device.platform === "ios" || device.platform === "android" || (isWeb && device.platform === "web") ? device.platform : null;
   if (!challengeId || !code || !CODE_RE.test(code) || !deviceId || !platform) return fail("bad_request");
 
   const db = adminClient();
@@ -74,17 +75,20 @@ Deno.serve(async (req) => {
     .maybeSingle();
   if (!emp || emp.status === "exited") return fail("not_active", 403);
 
-  // Re-check device rules (another phone may have been bound meanwhile).
-  const { data: activeDevices } = await db
-    .from("devices")
-    .select("id, employee_id, device_id")
-    .is("revoked_at", null)
-    .or(`employee_id.eq.${emp.id},device_id.eq.${deviceId}`);
-  let alreadyBound = false;
-  for (const d of activeDevices ?? []) {
-    if (d.employee_id === emp.id && d.device_id !== deviceId) return fail("device_locked", 409);
-    if (d.employee_id !== emp.id && d.device_id === deviceId) return fail("device_in_use", 409);
-    if (d.employee_id === emp.id && d.device_id === deviceId) alreadyBound = true;
+  // Phones: re-check device rules (another phone may have been bound meanwhile).
+  // Browsers (HR console) are never bound; auth-start already checked the role.
+  let alreadyBound = isWeb;
+  if (!isWeb) {
+    const { data: activeDevices } = await db
+      .from("devices")
+      .select("id, employee_id, device_id")
+      .is("revoked_at", null)
+      .or(`employee_id.eq.${emp.id},device_id.eq.${deviceId}`);
+    for (const d of activeDevices ?? []) {
+      if (d.employee_id === emp.id && d.device_id !== deviceId) return fail("device_locked", 409);
+      if (d.employee_id !== emp.id && d.device_id === deviceId) return fail("device_in_use", 409);
+      if (d.employee_id === emp.id && d.device_id === deviceId) alreadyBound = true;
+    }
   }
 
   // Each staff member gets a login with a synthetic address that is never mailed.

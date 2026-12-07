@@ -18,13 +18,15 @@ Tick items off as they ship. Spec: [SPEC.md](SPEC.md).
 - [x] Leave attachments (photo or PDF; required for maternity)
 
 ## Stage 2. HR web console (`apps/admin`)
-- [ ] HR sign-in
-- [ ] Employees: list, add, edit, exit, bulk import from Excel
+- [x] HR sign-in
+- [x] Dashboard: today's attendance, needs attention, app adoption, by company
+- [x] Employees: list, search, filters, export, add, edit, exit, reactivate, profile tabs
+- [ ] Employees: bulk import from Excel
 - [ ] Organisation: companies, departments, buildings (map pin + radius), grades
 - [ ] Roles and access
 - [ ] Leave: HR approvals, entitlements, balances report, team calendar, record leave for staff
 - [ ] Attendance: daily view, lateness report, corrections, exports (FinchTrack reports)
-- [ ] Phone resets
+- [x] Phone resets
 - [ ] Announcements
 - [ ] Audit log
 - [ ] Deploy on Vercel (hr.finchglowholdings.com)

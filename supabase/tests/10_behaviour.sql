@@ -307,4 +307,50 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
 select pg_temp.assert((select count(*) from storage.objects where bucket_id = 'leave-attachments') = 0, 'unrelated staff cannot open attachment');
 commit;
 
+
+-- ---------- Console: create / edit / exit employees, dashboard ----------
+create temp table t_new (id uuid);
+grant select, insert on t_new to authenticated;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.assert((public.hr_save_employee(null, '{"first_name":"Nkem"}') ->> 'error') = 'missing_fields', 'create needs core fields');
+select pg_temp.assert((public.hr_save_employee(null, jsonb_build_object('staff_id','FGL003','first_name','Dup','last_name','Licate','company_id',(select id from public.companies where code='FGH'))) ->> 'error') = 'staff_id_taken', 'duplicate staff ID rejected');
+select pg_temp.assert((public.hr_save_employee(null, jsonb_build_object('staff_id','fgl900','first_name','Nkem','last_name','Obi','company_id',(select id from public.companies where code='FGH'),'salary','1')) ->> 'error') = 'invalid_field', 'unknown work field rejected');
+select pg_temp.assert((public.hr_save_employee(null, jsonb_build_object('staff_id','fgl900','first_name','Nkem','last_name','Obi','company_id',(select id from public.companies where code='FGH')), '{"phone_e164":"080"}') ->> 'error') = 'invalid_phone', 'bad phone rejected on create');
+insert into pg_temp.t_new select (public.hr_save_employee(null,
+  jsonb_build_object('staff_id','fgl900','first_name','Nkem','last_name','Obi','company_id',(select id from public.companies where code='FGH'),
+    'job_title','Accountant','work_mode','hybrid','line_manager_id','10000000-0000-0000-0000-0000000000e2','date_joined','2026-12-01'),
+  '{"phone_e164":"0809 000 1111","bank_account_number":"0001112223"}') ->> 'id')::uuid;
+select pg_temp.assert((select staff_id from public.employees where id = (select id from pg_temp.t_new)) = 'FGL900', 'staff ID upper-cased');
+select pg_temp.assert((select phone_e164 from public.employee_private where employee_id = (select id from pg_temp.t_new)) = '+2348090001111', 'phone normalised on create');
+select pg_temp.assert((public.hr_save_employee((select id from pg_temp.t_new), '{"work_mode":"spaceship"}') ->> 'error') = 'invalid_value', 'bad enum rejected');
+select pg_temp.assert((public.hr_save_employee((select id from pg_temp.t_new), jsonb_build_object('line_manager_id', (select id from pg_temp.t_new))) ->> 'error') = 'invalid_manager', 'cannot manage yourself');
+select pg_temp.assert((public.hr_save_employee((select id from pg_temp.t_new), '{"job_title":"Senior Accountant"}') ->> 'ok')::boolean, 'HR edits work details');
+select pg_temp.assert((public.dashboard_today() ->> 'headcount')::int = (select count(*) from public.employees where status <> 'exited'), 'HR dashboard covers everyone');
+select pg_temp.assert((public.dashboard_today() ->> 'new_joiners')::int >= 1, 'new joiner counted');
+commit;
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.assert((public.hr_save_employee(null, jsonb_build_object('staff_id','FGL901','first_name','Sneaky','last_name','Add','company_id',(select id from public.companies where code='FGH'))) ->> 'error') = 'not_allowed', 'staff cannot create employees');
+select pg_temp.assert((public.hr_save_employee('10000000-0000-0000-0000-0000000000e3', '{"job_title":"CEO"}') ->> 'error') = 'not_allowed', 'staff cannot edit themselves');
+select pg_temp.assert((public.hr_set_employment_status('10000000-0000-0000-0000-0000000000e2', 'exited', 'Prank') ->> 'error') = 'not_allowed', 'staff cannot exit others');
+select pg_temp.assert((public.dashboard_today() ->> 'headcount')::int = 1, 'staff dashboard only covers themselves');
+commit;
+
+-- Exit locks the person out and unbinds the phone; reactivation restores
+insert into public.devices (employee_id, device_id, platform) select id, 'device-nkem-0000000001', 'android' from pg_temp.t_new;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.assert((public.hr_set_employment_status((select id from pg_temp.t_new), 'exited', null) ->> 'error') = 'reason_required', 'exit needs a reason');
+select pg_temp.assert((public.hr_set_employment_status((select id from pg_temp.t_new), 'exited', 'Resigned') ->> 'ok')::boolean, 'HR exits staff');
+select pg_temp.assert((select count(*) from public.devices where device_id = 'device-nkem-0000000001' and revoked_at is null) = 0, 'exit unbinds phone');
+select pg_temp.assert((public.hr_save_employee((select id from pg_temp.t_new), '{"job_title":"x"}') ->> 'error') = 'exited_locked', 'exited record locked');
+select pg_temp.assert((public.hr_set_employment_status((select id from pg_temp.t_new), 'active') ->> 'ok')::boolean, 'HR reactivates');
+select pg_temp.assert((select exit_reason from public.employees where id = (select id from pg_temp.t_new)) is null, 'reactivation clears exit');
+commit;
+
 select 'ALL TESTS PASSED' as result;

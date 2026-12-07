@@ -11,6 +11,7 @@ The Finchglow Holdings HR app: attendance, leave, team and profile on iOS and An
 - **Me:** profile, personal details with change requests (HR approves), directory, notifications, sign out.
 - **Push notifications:** leave requests and decisions, announcements, profile changes.
 - **Leave documents:** photo or PDF attached to leave (required for maternity).
+- **HR console (web):** Staff ID + code sign-in for HR and admins, today's dashboard (who's in, late, on leave, what needs attention, app sign-ups by company), employees (search, filter, export, add, edit, exit, reactivate, change status, reset phone) with attendance, leave, personal and access tabs.
 
 ## Run it on your phone
 
@@ -22,7 +23,17 @@ npm install
 npx expo run:ios      # or: npx expo run:android
 ```
 
-Sign in with Staff ID **TEST002** (Ada, remote worker, reports to TEST001) or **TEST001** (Kitan, super admin + HR). The code shows on screen for `TEST` accounts. Each account locks to the first phone that signs in; to move it, revoke the device in Supabase (`devices.revoked_at`) until the HR console exists.
+Sign in with Staff ID **TEST002** (Ada, remote worker, reports to TEST001) or **TEST001** (Kitan, super admin + HR). The code shows on screen for `TEST` accounts. Each account locks to the first phone that signs in; to move it, use **Reset phone** on their profile in the HR console.
+
+## Run the HR console
+
+```bash
+cd apps/admin
+npm install
+npm run dev           # http://localhost:3000, sign in with TEST001
+```
+
+Browser sign-in is limited to staff with an HR or admin role, never binds a phone, and ends after 8 hours.
 
 ## Before staff can use it
 
@@ -36,8 +47,9 @@ Sign in with Staff ID **TEST002** (Ada, remote worker, reports to TEST001) or **
 
 ```
 apps/mobile          Expo app (SDK 58, expo-router)
+apps/admin           HR web console (Next.js 16)
 supabase/migrations  schema, RLS, RPCs, seed data
-supabase/functions   auth-start, auth-verify (sign-in)
+supabase/functions   auth-start, auth-verify (sign-in), send-push
 supabase/tests       database behaviour tests (plain Postgres 16)
 docs/                spec and FinchTrack / prototype reference
 ```
