@@ -471,6 +471,11 @@ select pg_temp.assert((select count(distinct employee_id) from public.hr_leave_b
 select pg_temp.assert((select count(*) from public.notifications where title in ('Leave approved', 'Leave declined', 'Leave recorded')) >= 3, 'staff told about HR decisions');
 commit;
 
+-- ---------- Reference data ----------
+select pg_temp.assert((select count(*) from public.buildings where latitude is not null) >= 21, 'FinchTrack buildings pinned');
+select pg_temp.assert((select geofence_radius_m = 300 and shift_start = '07:00' from public.buildings where code = 'GAT'), 'building overrides kept');
+select pg_temp.assert((select count(*) from public.departments d join public.companies c on c.id = d.company_id where c.code = 'FCM') = 11, 'clean department list');
+
 -- ---------- Console: attendance views and corrections ----------
 create temp table t_wd as
 select max(d)::date as d from generate_series((now() at time zone 'Africa/Lagos')::date - 14, (now() at time zone 'Africa/Lagos')::date - 1, interval '1 day') g(d)
@@ -529,9 +534,9 @@ select pg_temp.assert((public.hr_save_company((select id from public.companies w
 select pg_temp.assert((public.hr_save_company(null, '{"code":"fgt","name":"Duplicate"}') ->> 'error') = 'code_taken', 'company code unique');
 select pg_temp.assert((public.hr_save_company((select id from public.companies where code = 'FGH'), '{"grace_minutes":15,"working_days":[1,2,3,4,5]}') ->> 'ok')::boolean, 'company settings restored');
 
-insert into pg_temp.t_org select 'dept', (public.hr_save_department(null, jsonb_build_object('company_id', (select id from public.companies where code = 'FGH'), 'name', 'Finance')) ->> 'id')::uuid;
+insert into pg_temp.t_org select 'dept', (public.hr_save_department(null, jsonb_build_object('company_id', (select id from public.companies where code = 'FGH'), 'name', 'Treasury')) ->> 'id')::uuid;
 select pg_temp.assert((select id from pg_temp.t_org where k = 'dept') is not null, 'department created');
-select pg_temp.assert((public.hr_save_department(null, jsonb_build_object('company_id', (select id from public.companies where code = 'FGH'), 'name', 'finance')) ->> 'error') = 'name_taken', 'department names unique per company');
+select pg_temp.assert((public.hr_save_department(null, jsonb_build_object('company_id', (select id from public.companies where code = 'FGH'), 'name', 'treasury')) ->> 'error') = 'name_taken', 'department names unique per company');
 select pg_temp.assert((public.hr_save_department((select id from pg_temp.t_org where k = 'dept'), '{"head_employee_id":"10000000-0000-0000-0000-0000000000e4"}') ->> 'error') = 'invalid_value', 'exited staff cannot head a department');
 select pg_temp.assert((public.hr_save_department((select id from pg_temp.t_org where k = 'dept'), '{"head_employee_id":"10000000-0000-0000-0000-0000000000e2"}') ->> 'ok')::boolean, 'department head set');
 select pg_temp.assert((public.hr_save_employee('10000000-0000-0000-0000-0000000000e2', jsonb_build_object('department_id', (select id from pg_temp.t_org where k = 'dept'))) ->> 'ok')::boolean, 'staff moved into department');

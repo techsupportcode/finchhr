@@ -5,7 +5,7 @@ Finchglow Holdings' HRMS, replacing SeamlessHR and FinchTrack. Read `docs/SPEC.m
 ## Layout
 
 - `apps/mobile`: Expo SDK 58 app (expo-router, routes in `src/app`). Staff and line managers.
-- `apps/admin`: HR web console (Next.js), not started yet.
+- `apps/admin`: HR web console (Next.js 16), deployed on Vercel (project `finchhr-console`, hr.finchglowholdings.com).
 - `supabase/migrations`: database schema, RLS and RPCs. `supabase/functions`: edge functions (sign-in).
 - `supabase/tests`: database behaviour tests that run on plain Postgres 16.
 

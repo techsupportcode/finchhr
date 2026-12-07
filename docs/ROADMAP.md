@@ -31,10 +31,11 @@ Tick items off as they ship. Spec: [SPEC.md](SPEC.md).
 - [x] Announcements (reach and reads)
 - [x] Audit log
 - [x] Reports: headcount, attendance, lateness, leave balances, joiners and leavers, app sign-ups
-- [ ] Deploy on Vercel (hr.finchglowholdings.com)
+- [x] Deploy on Vercel (behind Vercel login until go-live; hr.finchglowholdings.com waits on DNS)
 
 ## Stage 3. Data and messaging
-- [ ] Export from FinchTrack: staff, departments, buildings, attendance history, leave
+- [x] FinchTrack checked and mapped (docs/migration); buildings and departments loaded
+- [ ] Export from FinchTrack at cut-over: staff, attendance history, leave
 - [ ] Export from SeamlessHR: personal, bank, pension, next of kin, grades, leave balances
 - [ ] Collect every staff member's personal phone number
 - [ ] Import scripts + reconciliation report (counts must match)
