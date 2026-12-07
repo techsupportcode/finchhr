@@ -1,0 +1,195 @@
+-- Behaviour tests for FinchHR RPCs and RLS. Runs on the shim + migrations.
+-- Every assertion raises on failure; the script stops at the first one.
+\set ON_ERROR_STOP 1
+\pset tuples_only on
+
+create or replace function pg_temp.assert(_ok boolean, _msg text) returns void language plpgsql as $$
+begin
+  if not coalesce(_ok, false) then raise exception 'ASSERT FAILED: %', _msg; end if;
+end $$;
+
+-- ---------- fixtures (as postgres) ----------
+-- Open the clock-in window all day so tests don't depend on the time they run.
+update public.companies set check_in_from = '00:00', check_in_until = '23:59', shift_start = '00:00', shift_end = '23:59';
+update public.buildings set latitude = 6.5965, longitude = 3.3421 where code = 'AVH';
+update public.buildings set latitude = 6.6018, longitude = 3.3515 where code = 'LAA';
+
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-0000000000a1', 'hr@test'),
+  ('00000000-0000-0000-0000-0000000000a2', 'mgr@test'),
+  ('00000000-0000-0000-0000-0000000000a3', 'staff@test'),
+  ('00000000-0000-0000-0000-0000000000a4', 'other@test'),
+  ('00000000-0000-0000-0000-0000000000a5', 'remote@test');
+
+insert into public.employees (id, staff_id, first_name, last_name, company_id, building_id, gender, auth_user_id, work_mode)
+select v.id::uuid, v.sid, v.fn, 'Test', (select id from public.companies where code = 'FGH'),
+       (select id from public.buildings where code = 'AVH'), v.g, v.uid::uuid, v.mode::public.work_mode
+from (values
+  ('10000000-0000-0000-0000-0000000000e1', 'FGL001', 'Hana', 'female', '00000000-0000-0000-0000-0000000000a1', 'onsite'),
+  ('10000000-0000-0000-0000-0000000000e2', 'FGL002', 'Musa', 'male',   '00000000-0000-0000-0000-0000000000a2', 'onsite'),
+  ('10000000-0000-0000-0000-0000000000e3', 'FGL003', 'Sade', 'female', '00000000-0000-0000-0000-0000000000a3', 'onsite'),
+  ('10000000-0000-0000-0000-0000000000e4', 'FGL004', 'Obi',  'male',   '00000000-0000-0000-0000-0000000000a4', 'onsite'),
+  ('10000000-0000-0000-0000-0000000000e5', 'FGL005', 'Rita', 'female', '00000000-0000-0000-0000-0000000000a5', 'remote')
+) v(id, sid, fn, g, uid, mode);
+update public.employees set line_manager_id = '10000000-0000-0000-0000-0000000000e2' where staff_id = 'FGL003';
+insert into public.role_assignments (employee_id, role) values ('10000000-0000-0000-0000-0000000000e1', 'hr_admin');
+insert into public.employee_private (employee_id, phone_e164, bank_account_number) values
+  ('10000000-0000-0000-0000-0000000000e3', '+2348030000003', '0123456789');
+insert into public.devices (employee_id, device_id, platform) values
+  ('10000000-0000-0000-0000-0000000000e3', 'device-sade-000000001', 'ios'),
+  ('10000000-0000-0000-0000-0000000000e5', 'device-rita-000000001', 'android');
+
+-- ---------- RLS: staff ----------
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.assert(public.current_employee_id() = '10000000-0000-0000-0000-0000000000e3', 'staff identity');
+select pg_temp.assert((select count(*) from public.employees) = 5, 'directory visible to staff');
+select pg_temp.assert((select count(*) from public.employee_private) = 1, 'staff sees only own private row');
+do $$ begin
+  begin
+    perform 1 from public.otp_challenges;
+    raise exception 'ASSERT FAILED: otp table readable';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select pg_temp.assert((select count(*) from public.role_assignments) = 0, 'staff cannot list others roles');
+update public.employees set job_title = 'hacked' where staff_id = 'FGL004';
+select pg_temp.assert((select job_title from public.employees where staff_id = 'FGL004') is null, 'staff cannot edit others');
+commit;
+
+-- Staff cannot insert attendance directly
+do $$ begin
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true);
+  begin
+    insert into public.attendance (employee_id, company_id, work_date, status)
+    values ('10000000-0000-0000-0000-0000000000e3', (select company_id from public.employees where staff_id = 'FGL003'), current_date, 'on_time');
+    raise exception 'ASSERT FAILED: direct attendance insert allowed';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
+-- ---------- Clock in ----------
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.assert((public.clock_in(6.5965, 3.3421, 10, 'wrong-device-0000000', false, null) ->> 'error') = 'device_not_registered', 'unbound device rejected');
+select pg_temp.assert((public.clock_in(6.5965, 3.3421, 10, 'device-sade-000000001', true, null) ->> 'error') = 'mock_location', 'mock rejected');
+select pg_temp.assert((public.clock_in(6.6500, 3.4000, 10, 'device-sade-000000001', false, null) ->> 'error') = 'outside_geofence', 'outside fence rejected');
+-- At LAA (not her building) without a reason
+select pg_temp.assert((public.clock_in(6.6018, 3.3515, 10, 'device-sade-000000001', false, null) ->> 'error') = 'reason_required', 'different building needs reason');
+-- At her building
+select pg_temp.assert((public.clock_in(6.5966, 3.3422, 10, 'device-sade-000000001', false, null) ->> 'ok')::boolean, 'clock in ok');
+select pg_temp.assert((public.clock_in(6.5966, 3.3422, 10, 'device-sade-000000001', false, null) ->> 'error') = 'already_in', 'double clock-in blocked');
+select pg_temp.assert((public.my_today() -> 'attendance' ->> 'building') = 'Aviation House', 'my_today shows building');
+select pg_temp.assert((public.clock_out(6.5966, 3.3422, 10, 'device-sade-000000001', false, null) ->> 'error') = 'early_reason_required', 'early clock-out needs reason');
+select pg_temp.assert((public.clock_out(6.5966, 3.3422, 10, 'device-sade-000000001', false, 'Doctor appointment') ->> 'ok')::boolean, 'clock out ok');
+select pg_temp.assert((public.clock_out(6.5966, 3.3422, 10, 'device-sade-000000001', false, null) ->> 'error') = 'already_out', 'double clock-out blocked');
+commit;
+
+select pg_temp.assert((select count(*) from public.clock_attempts where employee_id = '10000000-0000-0000-0000-0000000000e3') = 3, 'failed attempts logged');
+select pg_temp.assert((select nearest_building_id is not null from public.clock_attempts where error = 'outside_geofence' limit 1), 'nearest building recorded');
+
+-- Remote staff: no geofence
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select pg_temp.assert((public.clock_in(9.07, 7.49, 30, 'device-rita-000000001', false, null) ->> 'mode') = 'remote', 'remote start work anywhere');
+commit;
+
+-- Lateness: shift starts at 00:00 with 15 min grace, so any time after 00:15 is late
+select pg_temp.assert(
+  (select status from public.attendance where employee_id = '10000000-0000-0000-0000-0000000000e3')
+  = case when (now() at time zone 'Africa/Lagos')::time > '00:15' then 'late'::public.attendance_status
+         when (now() at time zone 'Africa/Lagos')::time > '00:00' then 'grace'::public.attendance_status
+         else 'on_time'::public.attendance_status end, 'lateness computed');
+
+-- ---------- Leave ----------
+-- Use dates far enough ahead to be future, same year, on weekdays.
+create temp table t_dates as
+select min(d)::date as d1, (min(d) + interval '2 day')::date as d3
+from generate_series((now() at time zone 'Africa/Lagos')::date + 1,
+                     date_trunc('year', (now() at time zone 'Africa/Lagos'))::date + interval '1 year' - interval '7 day', interval '1 day') g(d)
+where extract(isodow from d) = 1
+  and not exists (select 1 from public.public_holidays h where h.holiday_date between d::date and (d + interval '2 day')::date);
+grant select on t_dates to authenticated;
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.assert((public.request_leave('paternity', (select d1 from t_dates), (select d3 from t_dates), 'Baby') ->> 'error') = 'not_eligible', 'gender restriction');
+select pg_temp.assert((public.request_leave('annual', (select d1 from t_dates), (select d3 from t_dates), 'x') ->> 'error') = 'reason_required', 'reason needed');
+select pg_temp.assert((public.request_leave('annual', (select d1 from t_dates), (select d3 from t_dates), 'Family trip') ->> 'working_days')::int = 3, 'three working days');
+select pg_temp.assert((public.request_leave('annual', (select d1 from t_dates), (select d1 from t_dates), 'Again') ->> 'error') = 'overlap', 'overlap blocked');
+select pg_temp.assert((select remaining from public.leave_balances() where leave_type = 'annual') = 17, 'pending days reserved');
+select pg_temp.assert((select count(*) from public.leave_balances() where leave_type = 'paternity') = 0, 'paternity hidden for female staff');
+commit;
+
+-- Manager sees it and recommends; staff cannot approve their own
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+select pg_temp.assert((select count(*) from public.my_pending_approvals()) = 1, 'manager sees request');
+select pg_temp.assert((select count(*) from public.team_today()) = 1, 'manager sees team');
+select pg_temp.assert((select count(*) from public.attendance) = 1, 'manager reads report attendance');
+select pg_temp.assert((public.decide_leave((select id from public.leave_requests limit 1), true, null) ->> 'status') = 'manager_approved', 'manager recommends');
+commit;
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a4';
+select pg_temp.assert((select count(*) from public.leave_requests) = 0, 'unrelated staff cannot see leave');
+select pg_temp.assert((public.decide_leave((select id from public.leave_requests limit 1), true, null) ->> 'error') is not null, 'unrelated staff cannot decide');
+commit;
+
+-- HR final approval
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.assert((select count(*) from public.my_pending_approvals()) = 1, 'HR sees request at HR stage');
+select pg_temp.assert((public.decide_leave((select id from public.leave_requests limit 1), true, 'Enjoy') ->> 'status') = 'approved', 'HR approves');
+select pg_temp.assert((select count(*) from public.employee_private) = 1, 'HR reads private data');
+commit;
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.assert((select taken from public.leave_balances() where leave_type = 'annual') = 3, 'approved days taken');
+select pg_temp.assert((select count(*) from public.notifications) >= 2, 'staff notified');
+select pg_temp.assert((public.cancel_leave((select id from public.leave_requests limit 1)) ->> 'error') = 'not_allowed', 'staff cannot cancel approved leave');
+commit;
+
+-- Exited staff are locked out
+update public.employees set status = 'exited', exit_reason = 'Resigned' where staff_id = 'FGL004';
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a4';
+select pg_temp.assert(public.current_employee_id() is null, 'exited identity null');
+select pg_temp.assert((select count(*) from public.employees) = 0, 'exited sees nothing');
+commit;
+
+-- HR resets a device
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.assert((public.reset_device('10000000-0000-0000-0000-0000000000e3', 'New phone') ->> 'revoked')::int = 1, 'device reset');
+commit;
+
+-- Audit trail captured without bank numbers
+select pg_temp.assert((select count(*) from public.audit_log where entity = 'devices' and action = 'update') = 1, 'device reset audited');
+select pg_temp.assert((select count(*) from public.audit_log where after ? 'bank_account_number' or before ? 'bank_account_number') = 0, 'bank numbers kept out of audit');
+
+-- Anonymous gets nothing
+begin;
+set local role anon;
+do $$ begin
+  begin
+    perform 1 from public.employees;
+    raise exception 'ASSERT FAILED: anon can read employees';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+commit;
+
+select 'ALL TESTS PASSED' as result;

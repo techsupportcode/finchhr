@@ -1,0 +1,41 @@
+# FinchHR
+
+The Finchglow Holdings HR app: attendance, leave, team and profile on iOS and Android, backed by Supabase. Replaces SeamlessHR and FinchTrack. The full plan is in [docs/SPEC.md](docs/SPEC.md).
+
+## What works today (phase 1, build)
+
+- **Sign-in:** Staff ID → 6-digit code → account locked to that phone → Face ID / fingerprint unlock. No passwords.
+- **Clock in/out:** FinchTrack's rules (any Finchglow building within 150 m, 06:00 to 11:00 window, 08:00 + 15 min grace, reason when at another building, early clock-out reason, remote "start work", mock-location block, failed attempts logged).
+- **Leave:** balances by type, request with a calendar (working days exclude weekends and public holidays), manager → HR approval, cancel, notifications.
+- **Team (managers):** who's in, late, on leave; approve or decline leave.
+- **Me:** profile, directory, notifications, sign out.
+
+## Run it on your phone
+
+Needs a Mac with Xcode (iPhone) or Android Studio (Android), and Node 22+.
+
+```bash
+cd apps/mobile
+npm install
+npx expo run:ios      # or: npx expo run:android
+```
+
+Sign in with Staff ID **TEST002** (Ada, remote worker, reports to TEST001) or **TEST001** (Kitan, super admin + HR). The code shows on screen for `TEST` accounts. Each account locks to the first phone that signs in; to move it, revoke the device in Supabase (`devices.revoked_at`) until the HR console exists.
+
+## Before staff can use it
+
+1. **Building coordinates:** copy each building's latitude/longitude from FinchTrack into `buildings`.
+2. **Codes by WhatsApp/SMS:** set edge function secrets `WATI_API_URL`, `WATI_API_TOKEN`, `WATI_OTP_TEMPLATE` (approved authentication template with one `{{1}}`), and optionally `TERMII_API_KEY` for SMS.
+3. **Staff data:** import employees from FinchTrack and SeamlessHR, plus every staff member's personal phone number (`employee_private.phone_e164`).
+4. **Push notifications:** create the EAS project (`npx eas-cli init`) so the app can register push tokens.
+5. **Production Supabase:** new paid project, run every migration in `supabase/migrations`, deploy `auth-start` and `auth-verify`.
+
+## Repo
+
+```
+apps/mobile          Expo app (SDK 58, expo-router)
+supabase/migrations  schema, RLS, RPCs, seed data
+supabase/functions   auth-start, auth-verify (sign-in)
+supabase/tests       database behaviour tests (plain Postgres 16)
+docs/                spec and FinchTrack / prototype reference
+```
