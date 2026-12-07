@@ -181,6 +181,26 @@ export type BalanceRow = { employee_id: string; leave_type: string; entitled: nu
 export type Entitlement = { id: string; leave_type: string; year: number; days: number; company_id: string | null; employee_id: string | null };
 export type Holiday = { holiday_date: string; name: string; company_id: string | null };
 
+export type ProfileChange = {
+  id: string;
+  employee_id: string;
+  changes: Record<string, string | null>;
+  note: string | null;
+  status: "pending" | "approved" | "declined" | "cancelled";
+  reviewed_at: string | null;
+  review_note: string | null;
+  created_at: string;
+  employee: (Person & {
+    id: string;
+    staff_id: string;
+    company_id: string;
+    job_title: string | null;
+    company: { code: string; name: string; brand_color: string | null } | null;
+    department: { name: string } | null;
+  }) | null;
+  reviewer: Person | null;
+};
+
 export type RpcResult = { ok: boolean; error?: string; field?: string; [k: string]: unknown };
 
 function unwrap<T>({ data, error }: { data: unknown; error: { message: string } | null }): T {
@@ -207,6 +227,11 @@ const LEAVE_SELECT =
   "employee:employees!leave_requests_employee_id_fkey(id, staff_id, first_name, last_name, preferred_name, company_id, department_id, company:companies(code, name, brand_color), department:departments!employees_department_id_fkey(name)), " +
   "type:leave_types(name, paid, counts_balance), manager:employees!leave_requests_manager_id_fkey(first_name, last_name), " +
   "hr:employees!leave_requests_hr_decided_by_fkey(first_name, last_name), relief:employees!leave_requests_relief_employee_id_fkey(first_name, last_name)";
+
+const CHANGE_SELECT =
+  "id, employee_id, changes, note, status, reviewed_at, review_note, created_at, " +
+  "employee:employees!profile_change_requests_employee_id_fkey(id, staff_id, first_name, last_name, preferred_name, company_id, job_title, company:companies(code, name, brand_color), department:departments!employees_department_id_fkey(name)), " +
+  "reviewer:employees!profile_change_requests_reviewed_by_fkey(first_name, last_name)";
 
 export const api = {
   me: async () => unwrap<Me>(await supabase.rpc("my_profile")),
@@ -309,6 +334,15 @@ export const api = {
       await supabase.rpc("hr_set_entitlement", { _leave_type: type, _year: year, _days: days, _company: scope.company ?? null, _employee: scope.employee ?? null }),
     ),
   setLeaveDefault: async (type: string, days: number) => unwrap<RpcResult>(await supabase.rpc("hr_set_leave_default", { _leave_type: type, _days: days })),
+
+  pendingChanges: () =>
+    readAll<ProfileChange>((from, to) => supabase.from("profile_change_requests").select(CHANGE_SELECT).eq("status", "pending").order("created_at").range(from, to)),
+  decidedChanges: async () =>
+    unwrap<ProfileChange[]>(
+      await supabase.from("profile_change_requests").select(CHANGE_SELECT).neq("status", "pending").order("created_at", { ascending: false }).limit(300),
+    ),
+  reviewChange: async (id: string, approve: boolean, note?: string) =>
+    unwrap<RpcResult>(await supabase.rpc("review_profile_change", { _id: id, _approve: approve, _note: note ?? null })),
 
   resetDevice: async (id: string, reason: string) => unwrap<RpcResult>(await supabase.rpc("reset_device", { _employee_id: id, _reason: reason })),
 };

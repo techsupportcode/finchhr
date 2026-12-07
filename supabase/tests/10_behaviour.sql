@@ -266,6 +266,22 @@ select pg_temp.assert((public.review_profile_change((select id from public.profi
 select pg_temp.assert((public.review_profile_change((select id from public.profile_change_requests limit 1), true) ->> 'status') = 'approved', 'HR approves change');
 select pg_temp.assert((select next_of_kin_name from public.employee_private where employee_id = '10000000-0000-0000-0000-0000000000e3') = 'Bola Test', 'change applied');
 select pg_temp.assert((select bank_account_number from public.employee_private where employee_id = '10000000-0000-0000-0000-0000000000e3') = '9876543210', 'bank change applied');
+select pg_temp.assert((select changes ? 'bank_account_number' and changes ->> 'bank_account_number' is null from public.profile_change_requests where id = (select id from pg_temp.t_pcr)), 'decided request keeps field names, not values');
+commit;
+do $$ begin
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', true);
+  begin
+    update public.profile_change_requests set status = 'pending';
+    raise exception 'ASSERT FAILED: HR can edit change requests directly';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.assert((public.cancel_profile_change((public.submit_profile_change('{"tax_id":"TIN-778899"}') ->> 'id')::uuid) ->> 'ok')::boolean, 'staff cancels own change');
+select pg_temp.assert((select count(*) from public.profile_change_requests where changes ->> 'tax_id' = 'TIN-778899') = 0, 'cancelled request drops values');
 commit;
 select pg_temp.assert((select count(*) from public.audit_log where entity = 'employee_private' and (after ? 'bank_account_number' or before ? 'bank_account_number')) = 0, 'bank numbers still kept out of audit');
 

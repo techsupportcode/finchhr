@@ -63,6 +63,7 @@ export const STATUS_LABEL: Record<string, string> = {
   approved: "Approved",
   declined: "Declined",
   cancelled: "Cancelled",
+  pending_review: "Waiting for HR",
 };
 
 export const STATUS_TONE: Record<string, "success" | "warning" | "danger" | "info" | "violet" | "neutral"> = {
@@ -82,6 +83,7 @@ export const STATUS_TONE: Record<string, "success" | "warning" | "danger" | "inf
   approved: "success",
   declined: "danger",
   cancelled: "neutral",
+  pending_review: "warning",
 };
 
 export const WORK_MODE_LABEL = { onsite: "In office", hybrid: "Hybrid", remote: "Remote" } as const;

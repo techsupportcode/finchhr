@@ -16,17 +16,18 @@ import {
   UserCog,
   Users,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ComponentType, type ReactNode, useSyncExternalStore } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { ROLE_LABELS } from "@/lib/api";
+import { api, ROLE_LABELS } from "@/lib/api";
 import { useAuth } from "@/providers/auth";
 import { cn } from "@/lib/utils";
 import { Avatar, Loading } from "./bits";
 
-type NavItem = { label: string; href: string; icon: ComponentType<{ className?: string }>; soon?: boolean };
+type NavItem = { label: string; href: string; icon: ComponentType<{ className?: string }>; soon?: boolean; badge?: "pending_leave_hr" | "pending_profile_changes" };
 
 const NAV: { label: string; items: NavItem[] }[] = [
   {
@@ -37,13 +38,13 @@ const NAV: { label: string; items: NavItem[] }[] = [
     label: "People",
     items: [
       { label: "Employees", href: "/employees", icon: Users },
-      { label: "Staff requests", href: "/requests", icon: UserCog, soon: true },
+      { label: "Staff requests", href: "/requests", icon: UserCog, badge: "pending_profile_changes" },
     ],
   },
   {
     label: "Operations",
     items: [
-      { label: "Leave", href: "/leave", icon: CalendarDays },
+      { label: "Leave", href: "/leave", icon: CalendarDays, badge: "pending_leave_hr" },
       { label: "Attendance", href: "/attendance", icon: Clock, soon: true },
       { label: "Announcements", href: "/announcements", icon: Megaphone, soon: true },
     ],
@@ -76,6 +77,8 @@ function Logo() {
 
 function Nav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
+  // Same query as the dashboard, so the counts come from one cached call.
+  const counts = useQuery({ queryKey: ["dashboard"], queryFn: api.dashboard, staleTime: 60_000, refetchInterval: 60_000 });
   return (
     <nav className="flex flex-col gap-5">
       {NAV.map((group) => (
@@ -104,7 +107,12 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
                 )}
               >
                 <Icon className="size-[18px]" />
-                {item.label}
+                <span className="flex-1">{item.label}</span>
+                {item.badge && counts.data?.[item.badge] ? (
+                  <span className="tabular min-w-5 rounded-full bg-primary px-1.5 text-center text-[11px] font-semibold leading-5 text-primary-foreground">
+                    {counts.data[item.badge]}
+                  </span>
+                ) : null}
               </Link>
             );
           })}

@@ -21,6 +21,7 @@ Tick items off as they ship. Spec: [SPEC.md](SPEC.md).
 - [x] HR sign-in
 - [x] Dashboard: today's attendance, needs attention, app adoption, by company
 - [x] Employees: list, search, filters, export, add, edit, exit, reactivate, profile tabs
+- [x] Staff requests: review profile changes (now vs new, bank change check)
 - [ ] Employees: bulk import from Excel
 - [ ] Organisation: companies, departments, buildings (map pin + radius), grades
 - [ ] Roles and access

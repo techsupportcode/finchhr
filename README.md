@@ -11,7 +11,7 @@ The Finchglow Holdings HR app: attendance, leave, team and profile on iOS and An
 - **Me:** profile, personal details with change requests (HR approves), directory, notifications, sign out.
 - **Push notifications:** leave requests and decisions, announcements, profile changes.
 - **Leave documents:** photo or PDF attached to leave (required for maternity).
-- **HR console (web):** Staff ID + code sign-in for HR and admins, today's dashboard (who's in, late, on leave, what needs attention, app sign-ups by company), employees (search, filter, export, add, edit, exit, reactivate, change status, reset phone) with attendance, leave, personal and access tabs, and leave (HR approvals with documents and team overlap, who's-away calendar, balances with personal entitlements, company leave policy, recording leave for staff).
+- **HR console (web):** Staff ID + code sign-in for HR and admins, today's dashboard (who's in, late, on leave, what needs attention, app sign-ups by company), employees (search, filter, export, add, edit, exit, reactivate, change status, reset phone) with attendance, leave, personal and access tabs, and leave (HR approvals with documents and team overlap, who's-away calendar, balances with personal entitlements, company leave policy, recording leave for staff), and staff requests (approve or decline personal detail changes, with a now vs new comparison and a check before bank changes).
 
 ## Run it on your phone
 
