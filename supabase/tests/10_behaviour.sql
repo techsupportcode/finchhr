@@ -192,4 +192,119 @@ do $$ begin
 end $$;
 commit;
 
+
+-- ---------- Stage 1: push queue ----------
+select pg_temp.assert((select count(*) from public.notifications where push_status = 'pending') > 0, 'new notifications queue for push');
+update public.devices set push_token = 'ExponentPushToken[test-sade]' where employee_id = '10000000-0000-0000-0000-0000000000e5';
+begin;
+set local role service_role;
+create temp table t_batch on commit drop as select * from public.claim_push_batch(500);
+select pg_temp.assert((select count(*) from t_batch) > 0, 'batch claimed');
+select pg_temp.assert((select count(*) from public.notifications where push_status = 'pending') = 0, 'claimed rows leave pending');
+select public.finish_push_batch(
+  array(select id from t_batch where push_token is not null), array(select id from t_batch where push_token is null),
+  '{}', array['ExponentPushToken[test-sade]']);
+commit;
+select pg_temp.assert((select count(*) from public.notifications where push_status = 'sending') = 0, 'batch finished');
+select pg_temp.assert((select push_token from public.devices where employee_id = '10000000-0000-0000-0000-0000000000e5' and revoked_at is null) is null, 'dead push token cleared');
+do $$ begin
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true);
+  begin
+    perform public.claim_push_batch(10);
+    raise exception 'ASSERT FAILED: staff can claim push batch';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
+-- ---------- Stage 1: announcement fan-out ----------
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+insert into public.announcements (title, body) values ('Office closes early Friday', 'We close at 2pm for the end-of-year party.');
+commit;
+select pg_temp.assert((select count(*) from public.notifications where kind = 'announcement')
+  = (select count(*) from public.employees where status <> 'exited' and auth_user_id is not null), 'announcement reaches every signed-in employee');
+
+-- ---------- Stage 1: profile change requests ----------
+create temp table t_pcr (id uuid);
+grant select, insert on t_pcr to authenticated;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.assert((public.submit_profile_change('{"salary":"1"}') ->> 'error') = 'invalid_field', 'unknown field rejected');
+select pg_temp.assert((public.submit_profile_change('{"phone_e164":"12345"}') ->> 'error') = 'invalid_phone', 'bad phone rejected');
+select pg_temp.assert((public.submit_profile_change('{"bank_account_number":"12AB"}') ->> 'error') = 'invalid_bank_account', 'bad account rejected');
+select pg_temp.assert((public.submit_profile_change('{"next_of_kin_name":"Bola Test","next_of_kin_phone":"0803 111 2222","bank_account_number":"9876543210"}') ->> 'ok')::boolean, 'change submitted');
+select pg_temp.assert((select changes ->> 'next_of_kin_phone' from public.profile_change_requests limit 1) = '+2348031112222', 'local phone normalised');
+insert into pg_temp.t_pcr select id from public.profile_change_requests limit 1;
+select pg_temp.assert((public.submit_profile_change('{"tax_id":"123"}') ->> 'error') = 'pending_exists', 'one pending request at a time');
+select pg_temp.assert((public.review_profile_change((select id from public.profile_change_requests limit 1), true) ->> 'error') = 'not_allowed', 'staff cannot approve own change');
+commit;
+do $$ begin
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true);
+  begin
+    insert into public.profile_change_requests (employee_id, changes) values ('10000000-0000-0000-0000-0000000000e3', '{"tax_id":"x"}');
+    raise exception 'ASSERT FAILED: direct change insert allowed';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select pg_temp.assert((select count(*) from public.notifications where kind = 'profile_change' and body ~ '[0-9]{6}') = 0, 'no personal values in notifications');
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+select pg_temp.assert((select count(*) from public.profile_change_requests) = 0, 'manager cannot see report''s private changes');
+select pg_temp.assert((public.review_profile_change((select id from pg_temp.t_pcr), true) ->> 'error') = 'not_allowed', 'manager cannot approve profile change');
+commit;
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.assert((public.review_profile_change((select id from public.profile_change_requests limit 1), false) ->> 'error') = 'note_required', 'decline needs a note');
+select pg_temp.assert((public.review_profile_change((select id from public.profile_change_requests limit 1), true) ->> 'status') = 'approved', 'HR approves change');
+select pg_temp.assert((select next_of_kin_name from public.employee_private where employee_id = '10000000-0000-0000-0000-0000000000e3') = 'Bola Test', 'change applied');
+select pg_temp.assert((select bank_account_number from public.employee_private where employee_id = '10000000-0000-0000-0000-0000000000e3') = '9876543210', 'bank change applied');
+commit;
+select pg_temp.assert((select count(*) from public.audit_log where entity = 'employee_private' and (after ? 'bank_account_number' or before ? 'bank_account_number')) = 0, 'bank numbers still kept out of audit');
+
+-- ---------- Stage 1: leave attachments ----------
+insert into storage.buckets (id, name) values ('leave-attachments', 'leave-attachments') on conflict do nothing;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+insert into storage.objects (bucket_id, name) values ('leave-attachments', '10000000-0000-0000-0000-0000000000e3/note.pdf');
+commit;
+do $$ begin
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a3', true);
+  begin
+    insert into storage.objects (bucket_id, name) values ('leave-attachments', '10000000-0000-0000-0000-0000000000e2/fake.pdf');
+    raise exception 'ASSERT FAILED: upload into someone else''s folder allowed';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.assert((public.request_leave('maternity', (select d1 + 7 from t_dates), (select d3 + 7 from t_dates), 'Baby due') ->> 'error') = 'attachment_required', 'maternity needs a document');
+select pg_temp.assert((public.request_leave('maternity', (select d1 + 7 from t_dates), (select d3 + 7 from t_dates), 'Baby due', null, '10000000-0000-0000-0000-0000000000e3/missing.pdf') ->> 'error') = 'invalid_attachment', 'missing file rejected');
+select pg_temp.assert((public.request_leave('maternity', (select d1 + 7 from t_dates), (select d3 + 7 from t_dates), 'Baby due', null, '10000000-0000-0000-0000-0000000000e3/note.pdf') ->> 'ok')::boolean, 'maternity with document ok');
+commit;
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+select pg_temp.assert((select count(*) from storage.objects where bucket_id = 'leave-attachments') = 1, 'manager can open report''s attachment');
+select pg_temp.assert((select attachment_path from public.my_pending_approvals() where leave_type = 'maternity') is not null, 'approver sees attachment');
+commit;
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select pg_temp.assert((select count(*) from storage.objects where bucket_id = 'leave-attachments') = 0, 'unrelated staff cannot open attachment');
+commit;
+
 select 'ALL TESTS PASSED' as result;

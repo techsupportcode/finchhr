@@ -43,6 +43,18 @@ const MESSAGES: Record<string, string> = {
   note_required: 'Add a short note explaining why.',
   not_allowed: "You can't do that.",
   already_decided: 'This request has already been decided.',
+  attachment_required: 'This leave type needs a supporting document. Attach a photo or PDF.',
+  invalid_attachment: "The document didn't upload properly. Attach it again.",
+  // profile changes
+  no_changes: "You haven't changed anything.",
+  pending_exists: 'You already have a change waiting for HR. Wait for it, or cancel it first.',
+  invalid_field: "One of those details can't be changed here.",
+  invalid_value: 'Check the details you entered.',
+  invalid_phone: 'Enter a valid phone number, e.g. 0803 123 4567.',
+  invalid_email: 'Enter a valid email address.',
+  invalid_bank_account: 'Account numbers are 10 digits (NUBAN).',
+  invalid_date: 'Check the date of birth.',
+  phone_in_use: 'That phone number belongs to another staff member.',
   server_error: 'Something went wrong on our side. Try again.',
 };
 

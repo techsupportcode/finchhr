@@ -109,6 +109,7 @@ export default function Leave() {
             </View>
             <T muted>
               {shortRange(r.start_date, r.end_date)} · {Number(r.working_days)} working {Number(r.working_days) === 1 ? 'day' : 'days'}
+              {r.attachment_path ? '  ·  Document attached' : ''}
             </T>
             {r.status === 'declined' && (r.hr_note || r.manager_note) ? (
               <T v="caption" color={c.danger}>

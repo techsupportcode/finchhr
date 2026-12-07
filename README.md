@@ -8,7 +8,9 @@ The Finchglow Holdings HR app: attendance, leave, team and profile on iOS and An
 - **Clock in/out:** FinchTrack's rules (any Finchglow building within 150 m, 06:00 to 11:00 window, 08:00 + 15 min grace, reason when at another building, early clock-out reason, remote "start work", mock-location block, failed attempts logged).
 - **Leave:** balances by type, request with a calendar (working days exclude weekends and public holidays), manager → HR approval, cancel, notifications.
 - **Team (managers):** who's in, late, on leave; approve or decline leave.
-- **Me:** profile, directory, notifications, sign out.
+- **Me:** profile, personal details with change requests (HR approves), directory, notifications, sign out.
+- **Push notifications:** leave requests and decisions, announcements, profile changes.
+- **Leave documents:** photo or PDF attached to leave (required for maternity).
 
 ## Run it on your phone
 
@@ -27,7 +29,7 @@ Sign in with Staff ID **TEST002** (Ada, remote worker, reports to TEST001) or **
 1. **Building coordinates:** copy each building's latitude/longitude from FinchTrack into `buildings`.
 2. **Codes by WhatsApp/SMS:** set edge function secrets `WATI_API_URL`, `WATI_API_TOKEN`, `WATI_OTP_TEMPLATE` (approved authentication template with one `{{1}}`), and optionally `TERMII_API_KEY` for SMS.
 3. **Staff data:** import employees from FinchTrack and SeamlessHR, plus every staff member's personal phone number (`employee_private.phone_e164`).
-4. **Push notifications:** create the EAS project (`npx eas-cli init`) so the app can register push tokens.
+4. **Push notifications:** run `npx eas-cli@latest init` in `apps/mobile`, then add Apple (APNs) and Google (FCM) push keys with `npx eas-cli credentials`. iPhone push needs the paid Apple Developer account.
 5. **Production Supabase:** new paid project, run every migration in `supabase/migrations`, deploy `auth-start` and `auth-verify`.
 
 ## Repo

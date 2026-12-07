@@ -10,12 +10,12 @@ Tick items off as they ship. Spec: [SPEC.md](SPEC.md).
 - [x] GitHub repo
 
 ## Stage 1. Test and finish the app core
-- [ ] Run on iPhone and Android with TEST001 / TEST002
+- [ ] Run on iPhone and Android with TEST001 / TEST002 (iPhone running as TEST002)
 - [ ] Add building coordinates (from FinchTrack)
 - [ ] Fix everything found in testing
-- [ ] Push notifications (EAS project, push tokens, send on leave decisions and announcements)
-- [ ] Profile change requests (staff ask, HR approves)
-- [ ] Leave attachments (sick note, maternity)
+- [x] Push notifications: queue, sender, app registration and tap routing (live once the EAS project and Apple/Google push keys exist)
+- [x] Profile change requests (staff ask, HR approves)
+- [x] Leave attachments (photo or PDF; required for maternity)
 
 ## Stage 2. HR web console (`apps/admin`)
 - [ ] HR sign-in

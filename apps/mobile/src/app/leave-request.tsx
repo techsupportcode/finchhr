@@ -1,14 +1,16 @@
+import { Feather } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Alert, Pressable, View } from 'react-native';
 import { RangeCalendar } from '../components/RangeCalendar';
 import { Button, Card, ErrorNote, Field, Notice, Screen, T } from '../components/ui';
 import { api } from '../lib/api';
+import { chooseFile, takePhoto, uploadLeaveAttachment, type PickedFile } from '../lib/attachments';
 import { lagosToday, shortRange } from '../lib/format';
 import { messageFor } from '../lib/messages';
-import { invalidateLeave, useBalances, useProfile } from '../providers/queries';
+import { invalidateLeave, useBalances, useLeaveTypes, useProfile } from '../providers/queries';
 import { supabase } from '../lib/supabase';
 import { radius, space, useColors } from '../theme/tokens';
 
@@ -24,6 +26,9 @@ export default function LeaveRequest() {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [file, setFile] = useState<PickedFile | null>(null);
+  const [uploaded, setUploaded] = useState<{ uri: string; path: string } | null>(null);
+  const leaveTypes = useLeaveTypes();
 
   const holidays = useQuery({
     queryKey: ['holidays', today.slice(0, 4)],
@@ -48,14 +53,38 @@ export default function LeaveRequest() {
   const types = balances.data ?? [];
   const selected = types.find((t) => t.leave_type === type);
   const over = !!selected?.counts_balance && days !== null && days > Number(selected.remaining);
+  const needsDoc = !!leaveTypes.data?.find((t) => t.code === type)?.requires_attachment;
+
+  const pick = async (how: 'camera' | 'file') => {
+    setError(null);
+    try {
+      const picked = how === 'camera' ? await takePhoto() : await chooseFile();
+      if (picked === 'denied') {
+        Alert.alert('Camera access needed', 'Allow camera access for FinchHR in Settings, or choose a file instead.');
+        return;
+      }
+      if (picked) setFile(picked);
+    } catch {
+      setError("Couldn't open that. Try again.");
+    }
+  };
 
   const submit = async () => {
     if (!start) return setError('Pick your dates on the calendar.');
     if (reason.trim().length < 3) return setError('Add a short reason.');
+    if (needsDoc && !file) return setError(messageFor('attachment_required'));
     setBusy(true);
     setError(null);
     try {
-      const res = await api.requestLeave({ type, start, end: last!, reason: reason.trim() });
+      let attachmentPath: string | null = null;
+      if (file && profile.data) {
+        if (uploaded?.uri === file.uri) attachmentPath = uploaded.path;
+        else {
+          attachmentPath = await uploadLeaveAttachment(profile.data.id, file);
+          setUploaded({ uri: file.uri, path: attachmentPath });
+        }
+      }
+      const res = await api.requestLeave({ type, start, end: last!, reason: reason.trim(), attachmentPath });
       if (!res.ok) {
         setError(
           res.error === 'insufficient_balance'
@@ -68,8 +97,8 @@ export default function LeaveRequest() {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
       await invalidateLeave();
       router.back();
-    } catch {
-      setError("Couldn't reach FinchHR. Try again.");
+    } catch (err) {
+      setError(err instanceof Error && err.message.length < 120 ? err.message : "Couldn't reach FinchHR. Try again.");
     } finally {
       setBusy(false);
     }
@@ -134,6 +163,28 @@ export default function LeaveRequest() {
       ) : null}
 
       <Field label="Reason" placeholder="e.g. Family trip to Abuja" value={reason} onChangeText={setReason} multiline maxLength={1000} />
+
+      <View style={{ gap: space.sm }}>
+        <T v="label" muted>
+          Supporting document {needsDoc ? '(required)' : '(optional)'}
+        </T>
+        {file ? (
+          <Card style={{ flexDirection: 'row', alignItems: 'center', padding: space.md }}>
+            <Feather name={file.mimeType === 'application/pdf' ? 'file-text' : 'image'} size={20} color={c.primary} />
+            <T numberOfLines={1} style={{ flex: 1 }}>
+              {file.name}
+            </T>
+            <Pressable onPress={() => setFile(null)} hitSlop={10} accessibilityLabel="Remove document">
+              <Feather name="x" size={20} color={c.textMuted} />
+            </Pressable>
+          </Card>
+        ) : (
+          <View style={{ flexDirection: 'row', gap: space.md }}>
+            <Button title="Take photo" icon="camera" variant="secondary" onPress={() => pick('camera')} style={{ flex: 1 }} />
+            <Button title="Choose file" icon="paperclip" variant="secondary" onPress={() => pick('file')} style={{ flex: 1 }} />
+          </View>
+        )}
+      </View>
 
       {error ? <ErrorNote message={error} /> : null}
 

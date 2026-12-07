@@ -52,11 +52,12 @@ export default function Me() {
             <Row icon="calendar" label="Joined" value={p.date_joined ? new Date(p.date_joined).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Not set'} last />
           </Card>
           <T v="caption" muted>
-            Something wrong? Contact People & Culture to update your record.
+            Work details are kept by People & Culture. Your personal details can be changed under Personal details.
           </T>
 
           <SectionHeader title="More" />
           <Card style={{ paddingVertical: space.xs, gap: 0 }}>
+            <Row icon="lock" label="Personal details" onPress={() => router.push('/my-details')} />
             <Row icon="bell" label="Notifications" onPress={() => router.push('/notifications')} />
             <Row icon="book-open" label="Staff directory" onPress={() => router.push('/directory')} />
             {p.is_manager ? <Row icon="check-square" label="Approvals" onPress={() => router.push('/approvals')} /> : null}

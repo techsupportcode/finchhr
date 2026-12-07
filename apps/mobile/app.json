@@ -23,8 +23,15 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "permissions": ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "USE_BIOMETRIC", "USE_FINGERPRINT"],
-      "blockedPermissions": ["ACCESS_BACKGROUND_LOCATION"],
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT"
+      ],
+      "blockedPermissions": [
+        "ACCESS_BACKGROUND_LOCATION"
+      ],
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
@@ -32,17 +39,33 @@
       "expo-secure-store",
       [
         "expo-local-authentication",
-        { "faceIDPermission": "FinchHR uses Face ID to unlock the app so only you can open your account." }
+        {
+          "faceIDPermission": "FinchHR uses Face ID to unlock the app so only you can open your account."
+        }
       ],
       [
         "expo-location",
-        { "locationWhenInUsePermission": "FinchHR checks you're at a Finchglow building when you clock in or out." }
+        {
+          "locationWhenInUsePermission": "FinchHR checks you're at a Finchglow building when you clock in or out."
+        }
       ],
       [
         "expo-splash-screen",
-        { "image": "./assets/splash-icon.png", "imageWidth": 160, "backgroundColor": "#0B7FC1" }
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 160,
+          "backgroundColor": "#0B7FC1"
+        }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "FinchHR uses the camera to photograph documents for leave requests, like a sick note.",
+          "photosPermission": "FinchHR lets you attach a document photo to a leave request.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

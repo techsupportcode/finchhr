@@ -19,6 +19,9 @@ export const keys = {
   notifications: ['notifications'] as const,
   announcements: ['announcements'] as const,
   directory: ['directory'] as const,
+  privateDetails: ['me', 'private'] as const,
+  changes: ['me', 'changes'] as const,
+  leaveTypes: ['leave', 'types'] as const,
 };
 
 export const useProfile = () => useQuery({ queryKey: keys.profile, queryFn: api.profile, staleTime: 5 * 60_000 });
@@ -29,6 +32,16 @@ export const useTeam = (enabled: boolean) => useQuery({ queryKey: keys.team, que
 export const useNotifications = () => useQuery({ queryKey: keys.notifications, queryFn: api.notifications });
 export const useAnnouncements = () => useQuery({ queryKey: keys.announcements, queryFn: api.announcements });
 export const useDirectory = () => useQuery({ queryKey: keys.directory, queryFn: api.directory, staleTime: 10 * 60_000 });
+
+export const useLeaveTypes = () => useQuery({ queryKey: keys.leaveTypes, queryFn: api.leaveTypes, staleTime: 60 * 60_000 });
+
+export function usePrivateDetails(employeeId?: string) {
+  return useQuery({ queryKey: keys.privateDetails, queryFn: () => api.myPrivate(employeeId!), enabled: !!employeeId });
+}
+
+export function useMyChanges(employeeId?: string) {
+  return useQuery({ queryKey: keys.changes, queryFn: () => api.myChanges(employeeId!), enabled: !!employeeId });
+}
 
 export function useMyLeave(employeeId?: string) {
   return useQuery({ queryKey: keys.myLeave, queryFn: () => api.myLeave(employeeId!), enabled: !!employeeId });
@@ -46,6 +59,13 @@ export function invalidateAfterClock() {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: keys.today }),
     queryClient.invalidateQueries({ queryKey: keys.history }),
+  ]);
+}
+
+export function invalidateProfile() {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['me'] }),
+    queryClient.invalidateQueries({ queryKey: keys.notifications }),
   ]);
 }
 

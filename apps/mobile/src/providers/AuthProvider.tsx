@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 import { api } from '../lib/api';
 import { getDeviceId, getDeviceInfo } from '../lib/device';
 import { messageFor } from '../lib/messages';
+import { registerForPush } from '../lib/push';
 import { callAuthFunction, supabase } from '../lib/supabase';
 
 type Status = 'loading' | 'signed_out' | 'locked' | 'ready';
@@ -89,12 +90,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => sub.remove();
   }, []);
 
-  // Tell the server which app version this phone runs (best effort).
+  // Tell the server this phone's push token and app version (best effort).
   useEffect(() => {
     if (status !== 'ready') return;
-    getDeviceInfo()
-      .then((d) => api.registerDevice(d.id, null, d.app_version, d.os_version))
-      .catch(() => undefined);
+    (async () => {
+      const d = await getDeviceInfo();
+      const token = await registerForPush().catch(() => null);
+      await api.registerDevice(d.id, token, d.app_version, d.os_version);
+    })().catch(() => undefined);
   }, [status]);
 
   const startSignIn = useCallback(async (rawStaffId: string) => {

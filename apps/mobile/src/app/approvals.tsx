@@ -1,9 +1,11 @@
 import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { ReasonSheet } from '../components/ReasonSheet';
 import { Button, Card, Empty, ErrorNote, Loading, Pill, Screen, T } from '../components/ui';
 import { api, type PendingApproval } from '../lib/api';
+import { attachmentUrl } from '../lib/attachments';
 import { shortRange } from '../lib/format';
 import { messageFor } from '../lib/messages';
 import { invalidateLeave, useApprovals } from '../providers/queries';
@@ -37,6 +39,14 @@ export default function Approvals() {
 
   const items = approvals.data ?? [];
 
+  const openDoc = async (path: string) => {
+    try {
+      await Linking.openURL(await attachmentUrl(path));
+    } catch {
+      setError("Couldn't open the document.");
+    }
+  };
+
   return (
     <Screen edges={[]} refreshing={approvals.isRefetching} onRefresh={() => approvals.refetch()}>
       {error ? <ErrorNote message={error} /> : null}
@@ -65,6 +75,14 @@ export default function Approvals() {
                 “{r.reason}”
               </T>
             </View>
+            {r.attachment_path ? (
+              <Pressable onPress={() => openDoc(r.attachment_path!)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                <Feather name="paperclip" size={16} color={c.primary} />
+                <T v="label" color={c.primary}>
+                  View document
+                </T>
+              </Pressable>
+            ) : null}
             <View style={{ flexDirection: 'row', gap: space.md }}>
               <Button title="Decline" variant="danger" onPress={() => setDeclining(r)} disabled={busy === r.id} style={{ flex: 1 }} />
               <Button title={r.stage === 'hr' ? 'Approve' : 'Recommend'} icon="check" onPress={() => decide(r, true)} loading={busy === r.id} style={{ flex: 1 }} />

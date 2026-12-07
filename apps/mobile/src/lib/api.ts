@@ -69,9 +69,43 @@ export type LeaveRequest = {
   status: LeaveStatus;
   manager_note: string | null;
   hr_note: string | null;
+  attachment_path: string | null;
   created_at: string;
   leave_types: { name: string } | null;
 };
+
+export type PrivateDetails = {
+  phone_e164: string | null;
+  personal_email: string | null;
+  date_of_birth: string | null;
+  marital_status: string | null;
+  home_address: string | null;
+  state_of_origin: string | null;
+  next_of_kin_name: string | null;
+  next_of_kin_phone: string | null;
+  next_of_kin_relationship: string | null;
+  emergency_contact_name: string | null;
+  emergency_contact_phone: string | null;
+  bank_name: string | null;
+  bank_account_name: string | null;
+  bank_account_number: string | null;
+  pension_pfa: string | null;
+  pension_rsa_pin: string | null;
+  tax_id: string | null;
+  nhf_number: string | null;
+};
+
+export type ProfileChange = {
+  id: string;
+  changes: Partial<Record<keyof PrivateDetails, string>>;
+  note: string | null;
+  status: 'pending' | 'approved' | 'declined' | 'cancelled';
+  review_note: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+};
+
+export type LeaveTypeInfo = { code: string; requires_attachment: boolean };
 
 export type PendingApproval = {
   id: string;
@@ -86,6 +120,7 @@ export type PendingApproval = {
   reason: string;
   status: LeaveStatus;
   stage: 'manager' | 'hr';
+  attachment_path: string | null;
   created_at: string;
 };
 
@@ -191,7 +226,7 @@ export const api = {
     unwrap<LeaveRequest[]>(
       await supabase
         .from('leave_requests')
-        .select('id, leave_type, start_date, end_date, working_days, reason, status, manager_note, hr_note, created_at, leave_types(name)')
+        .select('id, leave_type, start_date, end_date, working_days, reason, status, manager_note, hr_note, attachment_path, created_at, leave_types(name)')
         .eq('employee_id', employeeId)
         .order('start_date', { ascending: false })
         .limit(50)
@@ -201,8 +236,44 @@ export const api = {
   workingDays: async (companyId: string, start: string, end: string) =>
     unwrap<number>(await supabase.rpc('working_days_between', { _company: companyId, _start: start, _end: end })),
 
-  requestLeave: async (p: { type: string; start: string; end: string; reason: string }) =>
-    unwrap<RpcResult>(await supabase.rpc('request_leave', { _leave_type: p.type, _start: p.start, _end: p.end, _reason: p.reason })),
+  requestLeave: async (p: { type: string; start: string; end: string; reason: string; attachmentPath?: string | null }) =>
+    unwrap<RpcResult>(
+      await supabase.rpc('request_leave', {
+        _leave_type: p.type,
+        _start: p.start,
+        _end: p.end,
+        _reason: p.reason,
+        _attachment_path: p.attachmentPath ?? null,
+      }),
+    ),
+
+  leaveTypes: async () => unwrap<LeaveTypeInfo[]>(await supabase.from('leave_types').select('code, requires_attachment').eq('active', true)),
+
+  myPrivate: async (employeeId: string) =>
+    unwrap<PrivateDetails | null>(
+      await supabase
+        .from('employee_private')
+        .select(
+          'phone_e164, personal_email, date_of_birth, marital_status, home_address, state_of_origin, next_of_kin_name, next_of_kin_phone, next_of_kin_relationship, emergency_contact_name, emergency_contact_phone, bank_name, bank_account_name, bank_account_number, pension_pfa, pension_rsa_pin, tax_id, nhf_number',
+        )
+        .eq('employee_id', employeeId)
+        .maybeSingle(),
+    ),
+
+  myChanges: async (employeeId: string) =>
+    unwrap<ProfileChange[]>(
+      await supabase
+        .from('profile_change_requests')
+        .select('id, changes, note, status, review_note, created_at, reviewed_at')
+        .eq('employee_id', employeeId)
+        .order('created_at', { ascending: false })
+        .limit(10),
+    ),
+
+  submitProfileChange: async (changes: Record<string, string>, note?: string) =>
+    unwrap<RpcResult>(await supabase.rpc('submit_profile_change', { _changes: changes, _note: note ?? null })),
+
+  cancelProfileChange: async (id: string) => unwrap<RpcResult>(await supabase.rpc('cancel_profile_change', { _id: id })),
 
   cancelLeave: async (id: string) => unwrap<RpcResult>(await supabase.rpc('cancel_leave', { _id: id })),
 
