@@ -15,7 +15,7 @@ Finchglow Holdings' HRMS, replacing SeamlessHR and FinchTrack. Read `docs/SPEC.m
 # mobile
 cd apps/mobile && npm install
 npx tsc --noEmit && npx eslint src      # must pass before committing
-npx expo run:ios | npx expo run:android  # dev build on a phone
+npx expo run:ios | npx expo run:android  # iOS: Xcode Simulator (no physical iPhone). Android: phone
 
 # database tests (needs a local Postgres 16)
 PGHOST=... PGPORT=... supabase/tests/run.sh

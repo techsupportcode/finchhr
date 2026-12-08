@@ -13,17 +13,23 @@ The Finchglow Holdings HR app: attendance, leave, team and profile on iOS and An
 - **Leave documents:** photo or PDF attached to leave (required for maternity).
 - **HR console (web):** Staff ID + code sign-in for HR and admins, today's dashboard (who's in, late, on leave, what needs attention, app sign-ups by company), employees (search, filter, export, add, edit, exit, reactivate, change status, reset phone) with attendance, leave, personal and access tabs, and leave (HR approvals with documents and team overlap, who's-away calendar, balances with personal entitlements, company leave policy, recording leave for staff), staff requests (approve or decline personal detail changes, with a now vs new comparison and a check before bank changes), attendance (day view, monthly summary, failed clock-ins, fixing a day), organisation (buildings on a map, companies and working hours, departments, grades, public holidays), roles and access, announcements, audit log, reports, and staff import from Excel.
 
-## Run it on your phone
+## Run the app
 
-Needs a Mac with Xcode (iPhone) or Android Studio (Android), and Node 22+.
+iPhone testing uses the Xcode iOS Simulator. Android runs on a phone or the Android Studio emulator. Needs Node 22+.
 
 ```bash
 cd apps/mobile
 npm install
-npx expo run:ios      # or: npx expo run:android
+npx expo run:ios      # opens in the iOS Simulator; add --device to pick a model
+npx expo run:android  # Android phone over USB, or the emulator
 ```
 
-Sign in with Staff ID **TEST002** (Ada, remote worker, reports to TEST001) or **TEST001** (Kitan, super admin + HR). The code shows on screen for `TEST` accounts. Each account locks to the first phone that signs in; to move it, use **Reset phone** on their profile in the HR console.
+Sign in with Staff ID **TEST002** (Ada, remote worker, reports to TEST001) or **TEST001** (Kitan, super admin + HR). The code shows on screen for `TEST` accounts. Each account locks to the first device that signs in; to move it, use **Reset phone** on their profile in the HR console. Erasing the simulator counts as a new device.
+
+In the iOS Simulator:
+- **Face ID:** Features > Face ID > Enrolled before signing in, then Features > Face ID > Matching Face when the app asks. Without it the app asks for a screen lock.
+- **Clock in at a building:** Features > Location > Custom Location, and enter the building's pin from the console.
+- **Push notifications** don't reach the simulator. Test them on Android.
 
 ## Run the HR console
 

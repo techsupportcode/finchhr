@@ -10,7 +10,7 @@ Tick items off as they ship. Spec: [SPEC.md](SPEC.md).
 - [x] GitHub repo
 
 ## Stage 1. Test and finish the app core
-- [ ] Run on iPhone and Android with TEST001 / TEST002 (iPhone running as TEST002)
+- [ ] Run in the iOS Simulator (TEST002) and on Android (TEST001)
 - [ ] Add building coordinates (from FinchTrack)
 - [ ] Fix everything found in testing
 - [x] Push notifications: queue, sender, app registration and tap routing (live once the EAS project and Apple/Google push keys exist)
