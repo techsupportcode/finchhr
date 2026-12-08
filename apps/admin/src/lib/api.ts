@@ -318,6 +318,22 @@ export type ImportResult = {
   rows: ImportRowResult[];
 };
 
+export type AttendanceImportProblem = { row: number; staff_id: string; date: string; error: string; field: string | null };
+export type AttendanceImportResult = {
+  ok: boolean;
+  error?: string;
+  committed: boolean;
+  rows: number;
+  ready: number;
+  skipped: number;
+  added: number;
+  errors: number;
+  people: number;
+  from: string | null;
+  to: string | null;
+  problems: AttendanceImportProblem[];
+};
+
 export type RpcResult = { ok: boolean; error?: string; field?: string; [k: string]: unknown };
 
 function unwrap<T>({ data, error }: { data: unknown; error: { message: string } | null }): T {
@@ -562,6 +578,9 @@ export const api = {
   // Import
   importEmployees: async (rows: Record<string, string>[], commit: boolean) =>
     unwrap<ImportResult>(await supabase.rpc("hr_import_employees", { _rows: rows, _commit: commit })),
+
+  importAttendance: async (rows: Record<string, string>[], commit: boolean) =>
+    unwrap<AttendanceImportResult>(await supabase.rpc("hr_import_attendance", { _rows: rows, _commit: commit })),
 
   resetDevice: async (id: string, reason: string) => unwrap<RpcResult>(await supabase.rpc("reset_device", { _employee_id: id, _reason: reason })),
 };

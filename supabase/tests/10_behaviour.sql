@@ -663,4 +663,96 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
 select pg_temp.assert((public.hr_import_employees('[{"staff_id":"FGL970","first_name":"A","last_name":"B","company":"FGH"}]'::jsonb, true) ->> 'error') = 'not_allowed', 'staff cannot import');
 commit;
 
+-- ---------- Attendance history import ----------
+update public.buildings set shift_start = '08:00', grace_minutes = 15 where code in ('AVH', 'LAA');
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+create temp table t_att as select public.hr_import_attendance('[
+  {"staff_id":"fgl003","date":"2026-11-02","check_in":"07:55","check_out":"17:10","building":"AVH","source":"finchtrack"},
+  {"staff_id":"FGL003","date":"2026-11-03","check_in":"08:40","check_out":"2026-11-03 17:30","building":"avh","status":"Late","early_reason":"ok"},
+  {"staff_id":"FGL003","date":"2026-11-04","status":"absent"},
+  {"staff_id":"FGL005","date":"2026-11-04","check_in":"9:00 AM","mode":"Remote","note":"Q4 report"},
+  {"staff_id":"FGL950","date":"2026-11-05","check_in":"08:10","check_out":"18:00","building":"Lagos Aviation Academy","usual_building":"AVH","reason":"Training day","auto_check_out":"yes"}
+]'::jsonb, false) as r;
+select pg_temp.assert((select (r ->> 'ok')::boolean and not (r ->> 'committed')::boolean and (r ->> 'ready')::int = 5
+  and (r ->> 'errors')::int = 0 and (r ->> 'people')::int = 3 and r ->> 'from' = '2026-11-02' from t_att), 'attendance import dry run');
+select pg_temp.assert(not exists (select 1 from public.attendance where work_date = '2026-11-02'), 'dry run saves no attendance');
+select pg_temp.assert((public.hr_import_attendance((select '[' || string_agg(x, ',') || ']' from (values
+  ('{"staff_id":"fgl003","date":"2026-11-02","check_in":"07:55","check_out":"17:10","building":"AVH","source":"finchtrack"}'),
+  ('{"staff_id":"FGL003","date":"2026-11-03","check_in":"08:40","check_out":"2026-11-03 17:30","building":"avh","status":"Late","early_reason":"ok"}'),
+  ('{"staff_id":"FGL003","date":"2026-11-04","status":"absent"}'),
+  ('{"staff_id":"FGL005","date":"2026-11-04","check_in":"9:00 AM","mode":"Remote","note":"Q4 report"}'),
+  ('{"staff_id":"FGL950","date":"2026-11-05","check_in":"08:10","check_out":"18:00","building":"Lagos Aviation Academy","usual_building":"AVH","reason":"Training day","auto_check_out":"yes"}')
+) v(x))::jsonb, true) ->> 'added')::int = 5, 'attendance import commits');
+commit;
+select pg_temp.assert((select a.status = 'on_time' and a.source = 'finchtrack' and a.check_in_at = '2026-11-02 07:55+01' and a.check_out_at = '2026-11-02 17:10+01'
+  from public.attendance a join public.employees e on e.id = a.employee_id where e.staff_id = 'FGL003' and work_date = '2026-11-02'), 'imported day keeps times, status worked out');
+select pg_temp.assert((select a.status = 'late' and a.late and a.early_checkout_reason is null and a.source = 'import'
+  from public.attendance a join public.employees e on e.id = a.employee_id where e.staff_id = 'FGL003' and work_date = '2026-11-03'), 'imported status kept, short reason dropped');
+select pg_temp.assert((select a.status = 'absent' and a.check_in_at is null
+  from public.attendance a join public.employees e on e.id = a.employee_id where e.staff_id = 'FGL003' and work_date = '2026-11-04'), 'imported absence');
+select pg_temp.assert((select a.status = 'remote' and a.mode = 'remote' and not a.late and a.note = 'Q4 report' and a.check_in_at = '2026-11-04 09:00+01'
+  from public.attendance a join public.employees e on e.id = a.employee_id where e.staff_id = 'FGL005' and work_date = '2026-11-04'), 'imported remote day');
+select pg_temp.assert((select a.status = 'grace' and b.code = 'LAA' and u.code = 'AVH' and o.code = 'LAA' and a.checkin_reason = 'Training day' and 'auto_check_out' = any (a.flags)
+  from public.attendance a join public.employees e on e.id = a.employee_id
+  join public.buildings b on b.id = a.building_id join public.buildings u on u.id = a.usual_building_id
+  join public.buildings o on o.id = a.check_out_building_id
+  where e.staff_id = 'FGL950' and work_date = '2026-11-05'), 'imported buildings, reason and auto clock-out');
+select pg_temp.assert(exists (select 1 from public.audit_log where entity = 'attendance' and action = 'import' and (after ->> 'added')::int = 5), 'import audited once');
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.assert((select (r ->> 'added')::int = 0 and (r ->> 'skipped')::int = 2 from (select public.hr_import_attendance('[
+  {"staff_id":"FGL003","date":"2026-11-02","check_in":"09:30"},
+  {"staff_id":"FGL005","date":"2026-11-04","check_in":"10:00","mode":"remote"}
+]'::jsonb, true) as r) q), 'existing days skipped, never overwritten');
+create temp table t_att_bad as select public.hr_import_attendance('[
+  {"staff_id":"NOPE9","date":"2026-11-02","check_in":"08:00"},
+  {"staff_id":"FGL003","date":"2026-02-30","check_in":"08:00"},
+  {"staff_id":"FGL003","date":"2099-01-05","check_in":"08:00"},
+  {"staff_id":"FGL951","date":"2026-11-09","check_in":"08:00"},
+  {"staff_id":"FGL951","date":"2026-11-09","check_in":"08:05"},
+  {"staff_id":"FGL951","date":"2026-11-10","check_in":"25:00"},
+  {"staff_id":"FGL951","date":"2026-11-11","check_in":"08:00","status":"absent"},
+  {"staff_id":"FGL951","date":"2026-11-12"},
+  {"staff_id":"FGL951","date":"2026-11-13","check_in":"09:00","check_out":"08:00"},
+  {"staff_id":"FGL951","date":"2026-11-16","check_in":"09:00","building":"Moon Base"},
+  {"staff_id":"FGL951","date":"2026-11-17","check_in":"09:00","status":"sleeping"},
+  {"staff_id":"FGL951","date":"2026-11-18","check_in":"09:00"}
+]'::jsonb, true) as r;
+select pg_temp.assert((select not (r ->> 'committed')::boolean and (r ->> 'errors')::int = 10 from t_att_bad), 'bad attendance rows counted, nothing committed');
+select pg_temp.assert((select string_agg((x ->> 'error') || ':' || (x ->> 'field'), ',' order by (x ->> 'row')::int) from t_att_bad, jsonb_array_elements(r -> 'problems') x)
+  = 'unknown_staff:staff_id,invalid_date:date,invalid_date:date,duplicate_in_file:date,invalid_value:check_in,invalid_value:status,missing_fields:check_in,invalid_value:check_out,unknown_building:building,invalid_value:status', 'each bad attendance row explained');
+commit;
+select pg_temp.assert(not exists (select 1 from public.attendance a join public.employees e on e.id = a.employee_id where e.staff_id = 'FGL951'), 'good attendance rows not saved when others fail');
+
+-- Absence only counts from when FinchHR started tracking someone, unless a day has a record.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.assert((select expected = 3 and present = 2 and late = 1 and absent = 1 from public.attendance_summary('2026-11-02', '2026-11-06')
+  where employee_id = '10000000-0000-0000-0000-0000000000e3'), 'history counted, untracked days not absent');
+select pg_temp.assert(not exists (select 1 from public.attendance_day('2026-11-06') where employee_id = '10000000-0000-0000-0000-0000000000e3'), 'untracked day not shown as absent');
+select pg_temp.assert((select status from public.attendance_day('2026-11-04') where employee_id = '10000000-0000-0000-0000-0000000000e3') = 'absent', 'imported absence shown on its day');
+commit;
+
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.assert((public.hr_import_attendance('[{"staff_id":"FGL003","date":"2026-11-09","check_in":"08:00"}]'::jsonb, true) ->> 'error') = 'not_allowed', 'staff cannot import attendance');
+select pg_temp.assert((public.my_today() ->> 'building') = 'Aviation House' and (public.my_today() -> 'shift' ->> 'start') = '08:00'
+  and (public.my_today() -> 'leave') = 'null'::jsonb, 'my_today has usual building and building shift');
+commit;
+
+-- Remote staff can say what they're working on.
+delete from public.attendance where employee_id = '10000000-0000-0000-0000-0000000000e5' and work_date = (now() at time zone 'Africa/Lagos')::date;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select pg_temp.assert((public.clock_in(null, null, null, 'device-rita-000000001', false, '  Writing the Q4 report ') ->> 'mode') = 'remote', 'remote start work with a note');
+select pg_temp.assert((public.my_today() -> 'attendance' ->> 'note') = 'Writing the Q4 report', 'remote note saved');
+commit;
+
 select 'ALL TESTS PASSED' as result;

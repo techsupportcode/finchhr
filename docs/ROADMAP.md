@@ -16,6 +16,7 @@ Tick items off as they ship. Spec: [SPEC.md](SPEC.md).
 - [x] Push notifications: queue, sender, app registration and tap routing (live once the EAS project and Apple/Google push keys exist)
 - [x] Profile change requests (staff ask, HR approves)
 - [x] Leave attachments (photo or PDF; required for maternity)
+- [x] Attendance screen matches FinchTrack (clock circle, locked countdown, leave early, late banner, attendance log, weather, voice greeting); app opens on it
 
 ## Stage 2. HR web console (`apps/admin`)
 - [x] HR sign-in
@@ -23,6 +24,7 @@ Tick items off as they ship. Spec: [SPEC.md](SPEC.md).
 - [x] Employees: list, search, filters, export, add, edit, exit, reactivate, profile tabs
 - [x] Staff requests: review profile changes (now vs new, bank change check)
 - [x] Employees: bulk import from Excel or CSV (checked first, all or nothing)
+- [x] Attendance: history import (FinchTrack export or spreadsheet; existing days skipped)
 - [x] Organisation: companies, departments, buildings (map pin + radius), grades, public holidays
 - [x] Roles and access
 - [x] Leave: HR approvals, entitlements, balances report, team calendar, record leave for staff
@@ -35,6 +37,7 @@ Tick items off as they ship. Spec: [SPEC.md](SPEC.md).
 
 ## Stage 3. Data and messaging
 - [x] FinchTrack checked and mapped (docs/migration); buildings and departments loaded
+- [x] FinchTrack attendance export written and checked (7,347 days for 229 people)
 - [ ] Export from FinchTrack at cut-over: staff, attendance history, leave
 - [ ] Export from SeamlessHR: personal, bank, pension, next of kin, grades, leave balances
 - [ ] Collect every staff member's personal phone number

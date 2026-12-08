@@ -5,7 +5,7 @@ The Finchglow Holdings HR app: attendance, leave, team and profile on iOS and An
 ## What works today (phase 1, build)
 
 - **Sign-in:** Staff ID → 6-digit code → account locked to that phone → Face ID / fingerprint unlock. No passwords.
-- **Clock in/out:** FinchTrack's rules (any Finchglow building within 150 m, 06:00 to 11:00 window, 08:00 + 15 min grace, reason when at another building, early clock-out reason, remote "start work", mock-location block, failed attempts logged).
+- **Clock in/out:** FinchTrack's screen, so staff feel at home (the app opens on it: tap the circle to clock in, a countdown until closing time, leave-early reasons, late banner, attendance log, live weather, spoken greeting) and FinchTrack's rules (any Finchglow building within 150 m, 06:00 to 11:00 window, 08:00 + 15 min grace, reason when at another building, early clock-out reason, remote "start work", mock-location block, failed attempts logged).
 - **Leave:** balances by type, request with a calendar (working days exclude weekends and public holidays), manager → HR approval, cancel, notifications.
 - **Team (managers):** who's in, late, on leave; approve or decline leave.
 - **Me:** profile, personal details with change requests (HR approves), directory, notifications, sign out.

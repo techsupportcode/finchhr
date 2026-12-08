@@ -32,6 +32,7 @@ const ACTION: Record<string, { label: string; tone: "success" | "info" | "danger
   insert: { label: "Added", tone: "success" },
   update: { label: "Changed", tone: "info" },
   delete: { label: "Removed", tone: "danger" },
+  import: { label: "Imported", tone: "success" },
 };
 const SKIP = new Set(["updated_at", "created_at", "last_seen_at"]);
 
@@ -58,6 +59,7 @@ function subject(r: AuditRow, people: Map<string, EmployeeRow>) {
   const e = empId ? people.get(empId) : undefined;
   if (e) return fullName(e);
   if (r.entity === "employees") return `${row.first_name ?? ""} ${row.last_name ?? ""}`.trim() || "Employee";
+  if (r.action === "import") return `${Number(row.added ?? 0).toLocaleString("en-GB")} days for ${Number(row.people ?? 0).toLocaleString("en-GB")} people`;
   return (row.name as string) ?? (row.title as string) ?? (row.code as string) ?? (row.leave_type as string) ?? "";
 }
 

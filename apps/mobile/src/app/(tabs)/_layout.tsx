@@ -18,9 +18,10 @@ export default function TabsLayout() {
         tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
       }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: ({ color, size }) => <Feather name="home" color={color as string} size={size - 2} /> }} />
+      <Tabs.Screen name="home" options={{ title: 'Home', tabBarIcon: ({ color, size }) => <Feather name="home" color={color as string} size={size - 2} /> }} />
+      {/* Attendance is the index route, so staff open the app straight onto clock-in, as in FinchTrack. */}
       <Tabs.Screen
-        name="attendance"
+        name="index"
         options={{ title: 'Attendance', tabBarIcon: ({ color, size }) => <Feather name="clock" color={color as string} size={size - 2} /> }}
       />
       <Tabs.Screen name="leave" options={{ title: 'Leave', tabBarIcon: ({ color, size }) => <Feather name="sun" color={color as string} size={size - 2} /> }} />

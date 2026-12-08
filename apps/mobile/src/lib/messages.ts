@@ -55,6 +55,12 @@ const MESSAGES: Record<string, string> = {
   invalid_bank_account: 'Account numbers are 10 digits (NUBAN).',
   invalid_date: 'Check the date of birth.',
   phone_in_use: 'That phone number belongs to another staff member.',
+  // HR imports (console only)
+  unknown_staff: 'No one in FinchHR has that Staff ID.',
+  unknown_building: 'Building not found.',
+  duplicate_in_file: 'That appears twice in the file.',
+  too_many_rows: 'Import fewer rows at a time.',
+  no_rows: 'The file has no rows.',
   server_error: 'Something went wrong on our side. Try again.',
 };
 

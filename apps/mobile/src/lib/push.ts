@@ -47,7 +47,7 @@ export function routeForNotification(data: Record<string, unknown> | undefined):
     case 'profile_change':
       return '/my-details';
     case 'attendance_update':
-      return '/attendance';
+      return '/';
     case 'announcement':
     case 'device_reset':
       return '/notifications';

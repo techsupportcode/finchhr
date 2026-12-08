@@ -48,6 +48,7 @@ const MESSAGES: Record<string, string> = {
   unknown_company: "Company not found. Use its code, like FGT.",
   unknown_grade: "Grade not found.",
   unknown_building: "Building not found.",
+  unknown_staff: "No one in FinchHR has that Staff ID.",
   unknown_manager: "Line manager's Staff ID not found.",
   duplicate_in_file: "This Staff ID appears twice in the file.",
   too_many_rows: "Import up to 2,000 people at a time.",

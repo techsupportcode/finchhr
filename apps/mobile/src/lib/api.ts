@@ -33,6 +33,9 @@ export type Today = {
   working_day: boolean;
   holiday: string | null;
   on_leave: boolean;
+  leave: { name: string; start_date: string; end_date: string } | null;
+  /** The person's usual building. */
+  building: string | null;
   window: { from: string; until: string };
   shift: { start: string; end: string; grace: number };
   attendance: null | {
@@ -41,6 +44,7 @@ export type Today = {
     check_in_at: string | null;
     check_out_at: string | null;
     building: string | null;
+    note?: string | null;
   };
 };
 
