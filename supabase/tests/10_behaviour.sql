@@ -755,4 +755,20 @@ select pg_temp.assert((public.clock_in(null, null, null, 'device-rita-000000001'
 select pg_temp.assert((public.my_today() -> 'attendance' ->> 'note') = 'Writing the Q4 report', 'remote note saved');
 commit;
 
+-- ---------- Signed-in users write nothing directly, except marking things read ----------
+select pg_temp.assert((select coalesce(string_agg(table_name || ' ' || privilege_type, ', ' order by table_name, privilege_type), '')
+  from information_schema.role_table_grants
+  where table_schema = 'public' and grantee in ('authenticated', 'anon') and privilege_type in ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'))
+  = 'announcement_reads DELETE, announcement_reads INSERT', 'only announcement reads are writable by signed-in users');
+select pg_temp.assert((select string_agg(table_name || '.' || column_name, ', ' order by table_name, column_name)
+  from information_schema.column_privileges
+  where table_schema = 'public' and grantee = 'authenticated' and privilege_type = 'UPDATE') = 'notifications.read_at', 'only notifications.read_at is updatable');
+select pg_temp.assert(not exists (select 1 from information_schema.role_table_grants
+  where table_schema = 'public' and grantee = 'anon'), 'anon gets no tables');
+select pg_temp.assert((select string_agg(table_name, ', ' order by table_name) from information_schema.tables t
+  where table_schema = 'public' and table_type = 'BASE TABLE'
+    and not exists (select 1 from information_schema.role_table_grants g where g.table_schema = 'public'
+                    and g.table_name = t.table_name and g.grantee = 'authenticated' and g.privilege_type = 'SELECT'))
+  = 'app_config, otp_challenges', 'sign-in codes and app settings not readable');
+
 select 'ALL TESTS PASSED' as result;
